@@ -54,7 +54,16 @@ class MainActivity : Activity() {
         web.addJavascriptInterface(bridge, "Android")
         setContentView(web)
         hideSystemBars()
-        web.loadUrl("file:///android_asset/web/renderer/index.html")
+        // Screenroom's screens need a reasonably recent web engine (Chromium 90 or newer). Older Fire TV and
+        // Android TV software has an older one: say so, rather than showing a broken screen.
+        val engine = try { WebView.getCurrentWebViewPackage()?.versionName ?: "" } catch (_: Throwable) { "" }
+        val major = Regex("^(\\d+)").find(engine)?.groupValues?.get(1)?.toIntOrNull() ?: 999
+        if (major < 90) {
+            web.loadDataWithBaseURL(null, "<body style='background:#16110D;color:#F3E9DC;font:28px sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;text-align:center'>" +
+                "<div style='max-width:900px'><h1 style='font-size:44px'>Screenroom needs a software update</h1>" +
+                "<p>This device's web engine (version $engine) is too old for Screenroom. Update the device's software " +
+                "(on a Fire TV: Settings, My Fire TV, About, Check for Updates), then open Screenroom again.</p></div></body>", "text/html", "utf-8", null)
+        } else web.loadUrl("file:///android_asset/web/renderer/index.html")
         web.requestFocus(View.FOCUS_DOWN)
 
         askForStorage()

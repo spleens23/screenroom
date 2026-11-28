@@ -52,7 +52,12 @@ for i in 1 2 3 4 5 6 7 8 9 10; do
 done
 if [ "$(adb -s "$TARGET" get-state 2>/dev/null || true)" != "device" ]; then
   echo
-  echo "Couldn't connect on port 5555. Newer boxes use \"Wireless debugging\" with a pairing code:"
+  echo "Couldn't connect on port 5555."
+  echo "On a Fire TV: Settings > My Fire TV > Developer Options > ADB Debugging must be ON (no pairing code"
+  echo "needed; if Developer Options is missing, open Settings > My Fire TV > About and press OK on the"
+  echo "device's name 7 times). Then run this again."
+  echo
+  echo "Newer Android TV boxes use \"Wireless debugging\" with a pairing code instead:"
   echo "  On the box: Settings > System > Developer options > Wireless debugging > Pair device with pairing code."
   printf "Type the pairing address shown on the TV (like %s:37123), or press Enter to give up: " "$IP"
   read -r PAIRADDR
@@ -66,6 +71,13 @@ if [ "$(adb -s "$TARGET" get-state 2>/dev/null || true)" != "device" ]; then
 fi
 ADB="adb -s $TARGET"
 say "Connected to $($ADB shell getprop ro.product.model 2>/dev/null | tr -d '\r') (Android $($ADB shell getprop ro.build.version.release 2>/dev/null | tr -d '\r'))"
+FIRETV=0
+[ "$($ADB shell getprop ro.product.manufacturer 2>/dev/null | tr -d '\r')" = "Amazon" ] && FIRETV=1
+if [ "$FIRETV" = "1" ] && [ "$LOCK" = "1" ]; then
+  echo "This is a Fire TV: it doesn't let another app take over its home screen, so the lock isn't available."
+  echo "Screenroom installs as a normal app (everything else works)."
+  LOCK=0
+fi
 
 # ---- install ----------------------------------------------------------------------------------------------
 say "Installing Screenroom"
@@ -98,5 +110,10 @@ fi
 say "Starting Screenroom"
 $ADB shell am start -n "$PKG/.MainActivity" >/dev/null 2>&1 || true
 echo
-echo "Screenroom is on the box. It's in the Apps row; its Settings show the phone-remote QR code."
+if [ "$FIRETV" = "1" ]; then
+  echo "Screenroom is on the Fire TV: Home > the apps button (three squares) > Screenroom. Move it to the"
+  echo "front row with the remote's menu button (three lines) > Move. Its Settings show the phone-remote QR code."
+else
+  echo "Screenroom is on the box. It's in the Apps row; its Settings show the phone-remote QR code."
+fi
 echo "To update later, download the new APK and run this script again (your library and progress are kept)."

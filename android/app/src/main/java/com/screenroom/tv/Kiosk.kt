@@ -41,9 +41,14 @@ object Kiosk {
 
     private fun result(ok: Boolean, message: String) = JSONObject().put("ok", ok).put("message", message)
 
+    /** An Amazon Fire TV: it always has an Amazon account and won't hand its home screen to another app. */
+    val fireTv: Boolean get() = android.os.Build.MANUFACTURER.equals("Amazon", ignoreCase = true)
+
     fun status(ctx: Context): JSONObject {
         val owner = isOwner(ctx)
         val o = JSONObject().put("owner", owner).put("locked", isLocked())
+        if (!owner && fireTv) return o.put("unsupported", true).put("message",
+            "Fire TV doesn't let another app take over its home screen, so Screenroom can't lock it. Everything else works as usual.")
         if (!owner) o.put("message", "To lock this box, run the setup script from your computer with the lock option " +
             "(it needs the box to be set up without a Google account). See the setup guide.")
         return o

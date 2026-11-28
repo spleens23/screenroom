@@ -66,3 +66,15 @@ jobs:
             Install on your onn 4K Pro (or any Android TV / Google TV box). See android/SETUP.md.
           files: out/*.apk
           make_latest: true
+
+      # The same APK at an address that never changes, for typing into a Fire TV's Downloader app:
+      #   github.com/spleens23/screenroom/releases/download/tv-latest/Screenroom-TV.apk
+      - name: Keep the newest APK at a fixed address
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p fixed
+          cp android/app/build/outputs/apk/release/app-release.apk fixed/Screenroom-TV.apk
+          gh release view tv-latest >/dev/null 2>&1 || gh release create tv-latest --title "Screenroom for TV (always the newest)" \
+            --notes "The newest Screenroom app for Fire TV and Android TV, always at the same address. See android/FIRETV.md." --latest=false
+          gh release upload tv-latest fixed/Screenroom-TV.apk --clobber
