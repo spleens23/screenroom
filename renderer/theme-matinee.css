@@ -385,3 +385,11 @@ html body.mat.mlight:not(.parlor):not(.rw)[data-accent="rose"] { --m-amber: #C44
 html body.mat.mlight:not(.parlor):not(.rw)[data-accent="red"] { --m-amber: #C2402F; --m-amber2: #9F3122; --m-amber-rgb: 194,64,47; --accent: #C2402F; }
 html body.mat.mlight:not(.parlor):not(.rw)[data-accent="green"] { --m-amber: #2F8A44; --m-amber2: #236B34; --m-amber-rgb: 47,138,68; --accent: #2F8A44; }
 html body.mat.mlight:not(.parlor):not(.rw)[data-accent="graphite"] { --m-amber: #6F6A63; --m-amber2: #55514C; --m-amber-rgb: 111,106,99; --accent: #6F6A63; }
+/* badges (4K, HDR, ATMOS, DTS…), light: on a poster they stay dark chips with light lettering; in the film's
+   details (on paper) they're outlined in brown */
+body.mat.mlight:not(.parlor):not(.rw) .badge { background: rgba(22,17,13,.78); border-color: rgba(243,233,220,.45); color: #F3E9DC; }
+body.mat.mlight:not(.parlor):not(.rw) .badge.dolby, body.mat.mlight:not(.parlor):not(.rw) .badge.dts, body.mat.mlight:not(.parlor):not(.rw) .badge.hdr { color: #F3E9DC; }
+body.mat.mlight:not(.parlor):not(.rw) :not(.badges) > .badge { background: rgba(31,23,17,.06); border-color: var(--m-edge); color: var(--m-text); }
+body.mat.mlight:not(.parlor):not(.rw) :not(.badges) > .badge.dolby { color: #2F6FC0; border-color: rgba(47,111,192,.55); }
+body.mat.mlight:not(.parlor):not(.rw) :not(.badges) > .badge.dts { color: #A85E0C; border-color: rgba(168,94,12,.55); }
+body.mat.mlight:not(.parlor):not(.rw) :not(.badges) > .badge.hdr { color: #8C6D06; border-color: rgba(140,109,6,.55); }

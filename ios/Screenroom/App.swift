@@ -25,9 +25,50 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
     }
 }
 
-/// The scene iOS offers for a TV or monitor: left empty, so the TV shows the phone (and films go to it full screen).
+/// The scene iOS offers for a TV or monitor (an HDMI adapter, or a mirrored screen). Normally left empty, so the
+/// TV shows the phone, and films Apple's player plays go to it full screen by themselves. Films the other engine
+/// (mpv) plays are drawn straight onto it, full screen, while they play (ExternalScreen).
 final class MirrorSceneDelegate: UIResponder, UIWindowSceneDelegate {
     var window: UIWindow?
+    func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
+        if let ws = scene as? UIWindowScene { ExternalScreen.shared.connected(ws) }
+    }
+    func sceneDidDisconnect(_ scene: UIScene) { ExternalScreen.shared.disconnected(scene) }
+}
+
+/// The TV, while one is connected: a full-screen black window on it for a film's picture, only while a film
+/// plays there (otherwise the TV mirrors the phone).
+final class ExternalScreen {
+    static let shared = ExternalScreen()
+    private(set) weak var scene: UIWindowScene?
+    private var window: UIWindow?
+    /// Told when a TV is connected or disconnected (the playing film moves its picture).
+    var onChange: (() -> Void)?
+
+    func connected(_ s: UIWindowScene) { scene = s; onChange?() }
+    func disconnected(_ s: UIScene) {
+        guard s === scene else { return }
+        scene = nil; window = nil
+        onChange?()
+    }
+    /// The view to draw the film into, full screen on the TV (nil: no TV).
+    func host() -> UIView? {
+        guard let s = scene else { return nil }
+        if window == nil {
+            let w = UIWindow(windowScene: s)
+            let vc = UIViewController()
+            vc.view.backgroundColor = .black
+            w.rootViewController = vc
+            w.frame = s.screen.bounds
+            w.isHidden = false
+            window = w
+        }
+        return window?.rootViewController?.view
+    }
+    var scale: CGFloat { scene?.screen.nativeScale ?? UIScreen.main.nativeScale }
+    var bounds: CGRect { scene?.screen.bounds ?? .zero }
+    /// Back to mirroring the phone.
+    func release() { window?.isHidden = true; window = nil }
 }
 
 final class SceneDelegate: UIResponder, UIWindowSceneDelegate {

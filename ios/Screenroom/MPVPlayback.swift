@@ -54,7 +54,7 @@ final class MPVPlayback: NSObject {
     // the soundtrack playing (for the Spatial Audio badge)
     private var soundAtmos = false
     private var soundSurround = false
-    @objc private func routeChanged() { DispatchQueue.main.async { [weak self] in self?.showSound() } }
+    @objc private func routeChanged() { DispatchQueue.main.async { [weak self] in self?.showSound(); self?.applySoundTiming() } }
     private func showSound() {
         guard !finished else { return }
         controller?.setSound(atmos: soundAtmos, surround: soundSurround, appleEngine: false)
@@ -81,11 +81,15 @@ final class MPVPlayback: NSObject {
         metalLayer.backgroundColor = UIColor.black.cgColor
         controller.videoView.layer.addSublayer(metalLayer)
         controller.onLayout = { [weak self] in
-            guard let self else { return }
+            guard let self, !self.onTV else { return }
             CATransaction.begin(); CATransaction.setDisableActions(true)
             self.metalLayer.frame = self.controller.videoView.bounds
             CATransaction.commit()
         }
+        // a TV on an HDMI adapter (or AirPlay mirroring): the picture goes onto it, full screen and in the film's
+        // own shape, instead of a copy of the phone's screen; the phone keeps the controls
+        ExternalScreen.shared.onChange = { [weak self] in DispatchQueue.main.async { self?.placePicture() } }
+        placePicture()
         controller.onClose = { [weak self] in self?.close() }
         controller.onFill = { [weak self] f in self?.setString("panscan", f ? "1.0" : "0.0") }
         controller.onToggle = { [weak self] in self?.togglePause() }
@@ -210,6 +214,7 @@ final class MPVPlayback: NSObject {
                 self.controller.setPlaying(!self.paused)
                 self.updateNowPlaying()
                 self.readSound()
+                self.applySoundTiming()
             }
         case MPV_EVENT_END_FILE:
             guard let end = UnsafeMutablePointer<mpv_event_end_file>(OpaquePointer(e.data))?.pointee else { return }
@@ -347,6 +352,7 @@ final class MPVPlayback: NSObject {
         return UIMenu(title: "", children: [
             UIMenu(title: "Audio", options: .displayInline, children: audio.isEmpty ? [UIAction(title: "None", attributes: .disabled) { _ in }] : audio),
             UIMenu(title: "Subtitles", options: .displayInline, children: subs),
+            UIMenu(title: "", options: .displayInline, children: [soundTimingMenu()]),
         ])
     }
 
@@ -373,6 +379,51 @@ final class MPVPlayback: NSObject {
         ]
     }
 
+    private var onTV = false
+    private func placePicture() {
+        guard !finished else { return }
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        if let tv = ExternalScreen.shared.host() {
+            onTV = true
+            metalLayer.removeFromSuperlayer()
+            metalLayer.contentsScale = ExternalScreen.shared.scale
+            metalLayer.frame = ExternalScreen.shared.bounds
+            tv.layer.addSublayer(metalLayer)
+            controller?.setExternal(true, name: "the TV")
+        } else {
+            onTV = false
+            metalLayer.removeFromSuperlayer()
+            metalLayer.contentsScale = UIScreen.main.nativeScale
+            metalLayer.frame = controller.videoView.bounds
+            controller.videoView.layer.addSublayer(metalLayer)
+            controller?.setExternal(false, name: nil)
+        }
+        CATransaction.commit()
+    }
+
+    // ---- sound timing: when the sound runs ahead of or behind the picture (Bluetooth headphones, some TVs),
+    // nudged from the Audio & subtitles menu and remembered for that speaker or pair of headphones ----------
+    private var routeKey: String {
+        let out = AVAudioSession.sharedInstance().currentRoute.outputs.first
+        return "soundTiming." + (out.map { "\($0.portType.rawValue).\($0.portName)" } ?? "default")
+    }
+    private func applySoundTiming() {
+        setString("audio-delay", String(format: "%.2f", UserDefaults.standard.double(forKey: routeKey)))
+    }
+    private func soundTimingMenu() -> UIMenu {
+        let cur = UserDefaults.standard.double(forKey: routeKey)
+        let steps: [Double] = [-0.5, -0.4, -0.3, -0.2, -0.1, 0, 0.1, 0.2, 0.3, 0.4, 0.5]
+        let actions = steps.map { v -> UIAction in
+            let title = v == 0 ? "In time (no change)" : v < 0 ? String(format: "Sound %.1f s earlier", -v) : String(format: "Sound %.1f s later", v)
+            return UIAction(title: title, state: abs(v - cur) < 0.01 ? .on : .off) { [weak self] _ in
+                guard let self else { return }
+                UserDefaults.standard.set(v, forKey: self.routeKey)
+                self.applySoundTiming(); self.controller.poke()
+            }
+        }
+        return UIMenu(title: "Sound timing", subtitle: cur == 0 ? "In time" : String(format: "%@%.1f s", cur < 0 ? "Earlier " : "Later ", abs(cur)), children: actions)
+    }
+
     private func close() {
         stop()
         controller?.dismiss(animated: true)
@@ -383,6 +434,8 @@ final class MPVPlayback: NSObject {
         finished = true
         reportProgress(done: false)
         progressTimer?.invalidate(); progressTimer = nil
+        ExternalScreen.shared.onChange = nil
+        ExternalScreen.shared.release()
         NotificationCenter.default.removeObserver(self, name: AVAudioSession.routeChangeNotification, object: nil)
         NotificationCenter.default.removeObserver(self, name: AVAudioSession.spatialPlaybackCapabilitiesChangedNotification, object: nil)
         UIApplication.shared.isIdleTimerDisabled = false
