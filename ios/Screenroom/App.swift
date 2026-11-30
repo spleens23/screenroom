@@ -12,10 +12,22 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
 
     func application(_ application: UIApplication, configurationForConnecting session: UISceneSession,
                      options: UIScene.ConnectionOptions) -> UISceneConfiguration {
+        // A TV on an HDMI adapter (or a mirrored screen): no second Screenroom on it. With no window of the app's
+        // own there, iOS mirrors the phone, and a playing film is sent to the TV full screen by itself.
+        if session.role != .windowApplication {
+            let c = UISceneConfiguration(name: "External", sessionRole: session.role)
+            c.delegateClass = MirrorSceneDelegate.self
+            return c
+        }
         let c = UISceneConfiguration(name: "Default", sessionRole: session.role)
         c.delegateClass = SceneDelegate.self
         return c
     }
+}
+
+/// The scene iOS offers for a TV or monitor: left empty, so the TV shows the phone (and films go to it full screen).
+final class MirrorSceneDelegate: UIResponder, UIWindowSceneDelegate {
+    var window: UIWindow?
 }
 
 final class SceneDelegate: UIResponder, UIWindowSceneDelegate {

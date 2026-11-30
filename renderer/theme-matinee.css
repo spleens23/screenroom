@@ -358,7 +358,7 @@ html body.mat :focus-visible { outline-color: var(--m-amber, #F0A73A); }
 body.mat.mlight:not(.parlor):not(.rw) {
   --m-ink: #F7F1E8; --m-panel: #EDE4D7; --m-panel2: #E2D6C5; --m-line: #D2C3AF; --m-edge: #B7A38C;
   --m-cream: #1F1711; --m-text: #2E241C; --m-muted: #5B4A3C; --m-dim: #7A685A;
-  --m-amber: #C0700E; --m-amber2: #9E5A06; --m-on-amber: #FFF8EE; --m-danger: #B4422A;
+  --m-amber: #C0700E; --m-amber2: #9E5A06; --m-amber-rgb: 192,112,14; --accent: #C0700E; --m-on-amber: #FFF8EE; --m-danger: #B4422A;
   color-scheme: light;
 }
 html:has(> body.mat.mlight:not(.parlor):not(.rw)) { background: #F7F1E8; }
@@ -375,3 +375,13 @@ html:has(> body.booting.mlight:not(.parlor)) { background: #F7F1E8; }
 }
 body.mat.mlight:not(.parlor):not(.rw) .hero h1, body.mat.mlight:not(.parlor):not(.rw) .m-hero h1,
 body.mat.mlight:not(.parlor):not(.rw) .m-actions .quality { text-shadow: 0 1px 14px rgba(247,241,232,.75); }
+
+/* the accent colours, light: each a shade deeper than in the dark, so buttons and highlights stand out on paper */
+html body.mat.mlight:not(.parlor):not(.rw)[data-accent="amber"] { --m-amber: #C0700E; --m-amber2: #9E5A06; --m-amber-rgb: 192,112,14; --accent: #C0700E; }
+html body.mat.mlight:not(.parlor):not(.rw)[data-accent="turquoise"] { --m-amber: #138F8F; --m-amber2: #0E7272; --m-amber-rgb: 19,143,143; --accent: #138F8F; }
+html body.mat.mlight:not(.parlor):not(.rw)[data-accent="blue"] { --m-amber: #2F6FC0; --m-amber2: #22569A; --m-amber-rgb: 47,111,192; --accent: #2F6FC0; }
+html body.mat.mlight:not(.parlor):not(.rw)[data-accent="violet"] { --m-amber: #7652C6; --m-amber2: #5E3FA6; --m-amber-rgb: 118,82,198; --accent: #7652C6; }
+html body.mat.mlight:not(.parlor):not(.rw)[data-accent="rose"] { --m-amber: #C4466D; --m-amber2: #A23457; --m-amber-rgb: 196,70,109; --accent: #C4466D; }
+html body.mat.mlight:not(.parlor):not(.rw)[data-accent="red"] { --m-amber: #C2402F; --m-amber2: #9F3122; --m-amber-rgb: 194,64,47; --accent: #C2402F; }
+html body.mat.mlight:not(.parlor):not(.rw)[data-accent="green"] { --m-amber: #2F8A44; --m-amber2: #236B34; --m-amber-rgb: 47,138,68; --accent: #2F8A44; }
+html body.mat.mlight:not(.parlor):not(.rw)[data-accent="graphite"] { --m-amber: #6F6A63; --m-amber2: #55514C; --m-amber-rgb: 111,106,99; --accent: #6F6A63; }
