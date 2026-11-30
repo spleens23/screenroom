@@ -17,14 +17,16 @@ jobs:
   # Builds the app and tries it in a simulated iPad with a few test films and songs. Screenshots go to the
   # "ios-ci-screens" release (not an app to install).
   check:
-    runs-on: macos-15
+    # Xcode 27 (the iOS 27 SDK, which App Store Connect requires from April 2027)
+    runs-on: xcode-27
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v5
-      - name: Use Xcode 26
+      - name: Use the newest Xcode (27)
         run: |
-          X=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
-          [ -n "$X" ] || { echo "::error::No Xcode 26 on this runner"; ls -d /Applications/Xcode*.app; exit 1; }
+          X=$(ls -d /Applications/Xcode_27*.app /Applications/Xcode-27*.app /Applications/Xcode_2[8-9]*.app 2>/dev/null | sort -V | tail -1)
+          [ -n "$X" ] || X=$(ls -d /Applications/Xcode*.app | sort -V | tail -1)
+          [ -n "$X" ] || { echo "::error::No Xcode on this runner"; exit 1; }
           sudo xcode-select -s "$X/Contents/Developer"
           xcodebuild -version
       - name: Tools
@@ -245,7 +247,8 @@ jobs:
   # Signs the app and sends it to TestFlight (needs the App Store Connect key in this repository's secrets).
   testflight:
     needs: check
-    runs-on: macos-15
+    # Xcode 27 (the iOS 27 SDK, which App Store Connect requires from April 2027)
+    runs-on: xcode-27
     timeout-minutes: 60
     env:
       ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
@@ -254,10 +257,11 @@ jobs:
       TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
     steps:
       - uses: actions/checkout@v5
-      - name: Use Xcode 26
+      - name: Use the newest Xcode (27)
         run: |
-          X=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
-          [ -n "$X" ] || { echo "::error::No Xcode 26 on this runner"; ls -d /Applications/Xcode*.app; exit 1; }
+          X=$(ls -d /Applications/Xcode_27*.app /Applications/Xcode-27*.app /Applications/Xcode_2[8-9]*.app 2>/dev/null | sort -V | tail -1)
+          [ -n "$X" ] || X=$(ls -d /Applications/Xcode*.app | sort -V | tail -1)
+          [ -n "$X" ] || { echo "::error::No Xcode on this runner"; exit 1; }
           sudo xcode-select -s "$X/Contents/Developer"
           xcodebuild -version
       - name: Is the App Store Connect key set up?
