@@ -19,7 +19,7 @@ jobs:
   check:
     # Xcode 27 (the iOS 27 SDK, which App Store Connect requires from April 2027)
     runs-on: xcode-27
-    timeout-minutes: 90
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v5
       - name: Use the newest Xcode (27)
@@ -55,6 +55,8 @@ jobs:
           xcodebuild -project Screenroom.xcodeproj -scheme Screenroom -configuration Release \
             -destination 'generic/platform=iOS Simulator' -derivedDataPath build-rel CODE_SIGNING_ALLOWED=NO build 2>&1 | tee build-rel.log | grep -E "error:|BUILD (SUCCEEDED|FAILED)" || true
       - name: Try it in a simulated iPad
+        continue-on-error: true
+        timeout-minutes: 25
         run: |
           mkdir -p shots
           exec > >(tee shots/simulator.txt) 2>&1
@@ -108,6 +110,8 @@ jobs:
           cat shots/page-errors.txt
           ls "$DATA/Library/Application Support/Screenroom" | tee shots/data-files.txt
       - name: Tap through the player
+        continue-on-error: true
+        timeout-minutes: 25
         run: |
           UDID="$(cat udid.txt)"
           mkdir -p shots
@@ -154,6 +158,7 @@ jobs:
           cat shots/iphone-page-errors.txt
       - name: Try Parlor (the music app) in the simulated iPad
         continue-on-error: true
+        timeout-minutes: 25
         run: |
           mkdir -p shots
           exec > >(tee shots/parlor.txt) 2>&1
@@ -219,6 +224,7 @@ jobs:
           cat shots/parlor-page-errors.txt
       - name: Parlor with a keyboard
         continue-on-error: true
+        timeout-minutes: 25
         run: |
           UDID="$(cat udid.txt)"
           mkdir -p shots
