@@ -22,6 +22,7 @@ final class VideoPlayback: NSObject {
     private var endObserver: NSObjectProtocol?
     private var statusObserver: NSKeyValueObservation?
     private var rateObserver: NSKeyValueObservation?
+    private var externalObserver: NSKeyValueObservation?
     private var audioGroup: AVMediaSelectionGroup?
     private var subGroup: AVMediaSelectionGroup?
     private var finished = false
@@ -94,6 +95,18 @@ final class VideoPlayback: NSObject {
             DispatchQueue.main.async {
                 guard let self, !self.finished, p.timeControlStatus != .waitingToPlayAtSpecifiedRate else { return }
                 self.controller.setPlaying(p.timeControlStatus == .playing)
+            }
+        }
+        // AirPlay: the film itself goes to the TV (full screen, in the film's own shape, at full quality), from the
+        // AirPlay button or by itself while the phone's screen is mirrored, rather than a copy of the phone's screen
+        player.allowsExternalPlayback = true
+        player.usesExternalPlaybackWhileExternalScreenIsActive = true
+        controller.setAirPlayAvailable(true)
+        externalObserver = player.observe(\.isExternalPlaybackActive, options: [.initial, .new]) { [weak self] p, _ in
+            DispatchQueue.main.async {
+                guard let self, !self.finished else { return }
+                let name = AVAudioSession.sharedInstance().currentRoute.outputs.first { $0.portType == .airPlay }?.portName
+                self.controller.setExternal(p.isExternalPlaybackActive, name: name)
             }
         }
         UIApplication.shared.isIdleTimerDisabled = true
@@ -309,6 +322,7 @@ final class VideoPlayback: NSObject {
         if let t = timeObserver { player.removeTimeObserver(t); timeObserver = nil }
         if let t = tickObserver { player.removeTimeObserver(t); tickObserver = nil }
         rateObserver = nil
+        externalObserver = nil
         UIApplication.shared.isIdleTimerDisabled = false
         if let o = endObserver { NotificationCenter.default.removeObserver(o); endObserver = nil }
         NotificationCenter.default.removeObserver(self, name: AVAudioSession.routeChangeNotification, object: nil)

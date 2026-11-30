@@ -1,4 +1,5 @@
 import AVFoundation
+import AVKit
 import UIKit
 
 /// The player screen: the picture, and Screenroom's controls over it (they fade after a few seconds; a tap
@@ -67,6 +68,12 @@ final class PlayerScreen: UIViewController {
     private let playButton = UIButton(type: .system)
     private let nextButton = UIButton(type: .system)
     private let tracksButton = MenuButton(type: .system)
+    /// AirPlay: send the film itself to an Apple TV or AirPlay TV (full screen, in the film's own shape), shown for
+    /// the films Apple's engine plays
+    private let airplay = AVRoutePickerView()
+    /// "Playing on <TV>" over the black picture while the film plays on the TV
+    private let externalView = UIStackView()
+    private let externalLabel = UILabel()
     private var menuOpen = false
     private var playing = true
     private var hideTimer: Timer?
@@ -104,6 +111,32 @@ final class PlayerScreen: UIViewController {
         let close = roundButton(symbol: "xmark", size: 40, filled: false)
         close.addAction(UIAction { [weak self] _ in self?.onClose?() }, for: .touchUpInside)
         close.accessibilityLabel = "Close"
+
+        airplay.prioritizesVideoDevices = true
+        airplay.tintColor = cream
+        airplay.activeTintColor = amber
+        airplay.backgroundColor = ink.withAlphaComponent(0.6)
+        airplay.layer.cornerRadius = 20
+        airplay.layer.borderWidth = 1.2
+        airplay.layer.borderColor = edge.cgColor
+        airplay.isHidden = true
+        airplay.accessibilityLabel = "AirPlay"
+        airplay.translatesAutoresizingMaskIntoConstraints = false
+        overlay.addSubview(airplay)
+
+        let tv = UIImageView(image: UIImage(systemName: "tv", withConfiguration: UIImage.SymbolConfiguration(pointSize: 56, weight: .light)))
+        tv.tintColor = muted
+        externalLabel.font = UIFont(descriptor: UIFont.systemFont(ofSize: 22, weight: .semibold).fontDescriptor.withDesign(.serif)!, size: 22)
+        externalLabel.textColor = cream
+        externalLabel.textAlignment = .center
+        externalLabel.numberOfLines = 2
+        externalView.addArrangedSubview(tv)
+        externalView.addArrangedSubview(externalLabel)
+        externalView.axis = .vertical; externalView.alignment = .center; externalView.spacing = 14
+        externalView.isHidden = true
+        externalView.isUserInteractionEnabled = false
+        externalView.translatesAutoresizingMaskIntoConstraints = false
+        view.insertSubview(externalView, aboveSubview: videoView)
 
         panel.backgroundColor = ink.withAlphaComponent(0.82)
         titleLabel.font = UIFont(descriptor: UIFont.systemFont(ofSize: 21, weight: .semibold).fontDescriptor.withDesign(.serif)!, size: 21)
@@ -159,6 +192,13 @@ final class PlayerScreen: UIViewController {
         NSLayoutConstraint.activate([
             close.leadingAnchor.constraint(equalTo: g.leadingAnchor, constant: 22),
             close.topAnchor.constraint(equalTo: g.topAnchor, constant: 16),
+            airplay.trailingAnchor.constraint(equalTo: g.trailingAnchor, constant: -22),
+            airplay.topAnchor.constraint(equalTo: g.topAnchor, constant: 16),
+            airplay.widthAnchor.constraint(equalToConstant: 40),
+            airplay.heightAnchor.constraint(equalToConstant: 40),
+            externalView.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            externalView.centerYAnchor.constraint(equalTo: view.centerYAnchor, constant: -30),
+            externalView.widthAnchor.constraint(lessThanOrEqualTo: view.widthAnchor, multiplier: 0.8),
             panel.leadingAnchor.constraint(equalTo: overlay.leadingAnchor),
             panel.trailingAnchor.constraint(equalTo: overlay.trailingAnchor),
             panel.bottomAnchor.constraint(equalTo: overlay.bottomAnchor),
@@ -222,6 +262,16 @@ final class PlayerScreen: UIViewController {
     }
 
     func setHasNext(_ has: Bool) { nextButton.isHidden = !has }
+
+    /// The AirPlay button (films Apple's engine plays; the others can only be mirrored).
+    func setAirPlayAvailable(_ on: Bool) { airplay.isHidden = !on }
+
+    /// The film is playing on a TV: the phone shows where, and keeps the controls (it's the remote now).
+    func setExternal(_ on: Bool, name: String?) {
+        externalView.isHidden = !on
+        externalLabel.text = on ? "Playing on \(name?.isEmpty == false ? name! : "the TV")" : nil
+        if on { poke() }
+    }
 
     /// What the soundtrack reaches your ears as: amber when it's Spatial Audio (AirPods, Beats), grey when not.
     func setSound(atmos: Bool, surround: Bool, appleEngine: Bool) {
