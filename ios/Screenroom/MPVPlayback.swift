@@ -84,6 +84,7 @@ final class MPVPlayback: NSObject {
             guard let self, !self.onTV else { return }
             CATransaction.begin(); CATransaction.setDisableActions(true)
             self.metalLayer.frame = self.controller.videoView.bounds
+            self.fitDrawable()
             CATransaction.commit()
         }
         // a TV on an HDMI adapter (or AirPlay mirroring): the picture goes onto it, full screen and in the film's
@@ -380,6 +381,13 @@ final class MPVPlayback: NSObject {
     }
 
     private var onTV = false
+    /// mpv draws at the layer's drawable size, which doesn't follow the layer by itself once set: without this the
+    /// film stays drawn at the phone's size (and shape) after moving to the TV.
+    private func fitDrawable() {
+        let b = metalLayer.bounds.size, k = metalLayer.contentsScale
+        guard b.width > 1, b.height > 1 else { return }
+        metalLayer.drawableSize = CGSize(width: (b.width * k).rounded(), height: (b.height * k).rounded())
+    }
     private func placePicture() {
         guard !finished else { return }
         CATransaction.begin(); CATransaction.setDisableActions(true)
@@ -389,6 +397,7 @@ final class MPVPlayback: NSObject {
             metalLayer.contentsScale = ExternalScreen.shared.scale
             metalLayer.frame = ExternalScreen.shared.bounds
             tv.layer.addSublayer(metalLayer)
+            fitDrawable()
             controller?.setExternal(true, name: "the TV")
         } else {
             onTV = false
@@ -396,6 +405,7 @@ final class MPVPlayback: NSObject {
             metalLayer.contentsScale = UIScreen.main.nativeScale
             metalLayer.frame = controller.videoView.bounds
             controller.videoView.layer.addSublayer(metalLayer)
+            fitDrawable()
             controller?.setExternal(false, name: nil)
         }
         CATransaction.commit()

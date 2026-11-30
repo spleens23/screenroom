@@ -53,6 +53,11 @@ final class ExternalScreen {
     }
     /// The view to draw the film into, full screen on the TV (nil: no TV).
     func host() -> UIView? {
+        if scene == nil {
+            // (connected before anyone was listening, or handed over without telling the delegate)
+            scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+                .first { $0.session.role != .windowApplication && $0.activationState != .unattached }
+        }
         guard let s = scene else { return nil }
         if window == nil {
             let w = UIWindow(windowScene: s)
@@ -63,10 +68,15 @@ final class ExternalScreen {
             w.isHidden = false
             window = w
         }
+        // the TV's own size (not the phone's): the window and the view the film is drawn into fill it
+        window?.frame = s.screen.bounds
+        window?.rootViewController?.view.frame = s.screen.bounds
         return window?.rootViewController?.view
     }
     var scale: CGFloat { scene?.screen.nativeScale ?? UIScreen.main.nativeScale }
     var bounds: CGRect { scene?.screen.bounds ?? .zero }
+    /// The TV's picture size in pixels (what the film is drawn at).
+    var pixels: CGSize { let b = bounds; return CGSize(width: b.width * scale, height: b.height * scale) }
     /// Back to mirroring the phone.
     func release() { window?.isHidden = true; window = nil }
 }

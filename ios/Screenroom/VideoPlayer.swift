@@ -75,6 +75,10 @@ final class VideoPlayback: NSObject {
         layerView.playerLayer.player = player
         layerView.playerLayer.videoGravity = .resizeAspect
         controller.videoView.addSubview(layerView)
+        // a TV on an HDMI adapter: the film goes onto it, full screen in its own shape, instead of a copy of the
+        // phone's screen (the phone keeps the controls)
+        ExternalScreen.shared.onChange = { [weak self] in DispatchQueue.main.async { self?.placePicture() } }
+        placePicture()
         controller.onClose = { [weak self] in self?.close() }
         controller.onFill = { [weak self] f in self?.layerView.playerLayer.videoGravity = f ? .resizeAspectFill : .resizeAspect }
         controller.onToggle = { [weak self] in self?.togglePause() }
@@ -100,11 +104,11 @@ final class VideoPlayback: NSObject {
         // AirPlay: the film itself goes to the TV (full screen, in the film's own shape, at full quality), from the
         // AirPlay button or by itself while the phone's screen is mirrored, rather than a copy of the phone's screen
         player.allowsExternalPlayback = true
-        player.usesExternalPlaybackWhileExternalScreenIsActive = true
+        player.usesExternalPlaybackWhileExternalScreenIsActive = !onTV
         controller.setAirPlayAvailable(true)
         externalObserver = player.observe(\.isExternalPlaybackActive, options: [.initial, .new]) { [weak self] p, _ in
             DispatchQueue.main.async {
-                guard let self, !self.finished else { return }
+                guard let self, !self.finished, !self.onTV else { return }
                 let name = AVAudioSession.sharedInstance().currentRoute.outputs.first { $0.portType == .airPlay }?.portName
                 self.controller.setExternal(p.isExternalPlaybackActive, name: name)
             }
@@ -314,11 +318,33 @@ final class VideoPlayback: NSObject {
         close()
     }
 
+    private var onTV = false
+    private func placePicture() {
+        guard !finished, let controller else { return }
+        if let tv = ExternalScreen.shared.host() {
+            onTV = true
+            player.usesExternalPlaybackWhileExternalScreenIsActive = false // (drawn on the TV by Screenroom itself)
+            layerView.removeFromSuperview()
+            layerView.frame = tv.bounds
+            tv.addSubview(layerView)
+            controller.setExternal(true, name: "the TV")
+        } else {
+            let was = onTV
+            onTV = false
+            player.usesExternalPlaybackWhileExternalScreenIsActive = true
+            layerView.removeFromSuperview()
+            layerView.frame = controller.videoView.bounds
+            controller.videoView.addSubview(layerView)
+            if was { controller.setExternal(player.isExternalPlaybackActive, name: nil) }
+        }
+    }
+
     func stop() {
         guard !finished else { return }
         finished = true
         reportProgress(done: false)
         player.pause()
+        if onTV { ExternalScreen.shared.onChange = nil; ExternalScreen.shared.release(); layerView.removeFromSuperview() }
         if let t = timeObserver { player.removeTimeObserver(t); timeObserver = nil }
         if let t = tickObserver { player.removeTimeObserver(t); tickObserver = nil }
         rateObserver = nil
