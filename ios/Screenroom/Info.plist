@@ -75,6 +75,17 @@
 					<string>$(PRODUCT_MODULE_NAME).SceneDelegate</string>
 				</dict>
 			</array>
+			<!-- a TV on an HDMI adapter, a USB-C monitor or XR glasses: declared here so iOS hands Screenroom a
+			     scene on it (without this it only mirrors the phone, and films can't be drawn on it full screen) -->
+			<key>UIWindowSceneSessionRoleExternalDisplayNonInteractive</key>
+			<array>
+				<dict>
+					<key>UISceneConfigurationName</key>
+					<string>External</string>
+					<key>UISceneDelegateClassName</key>
+					<string>$(PRODUCT_MODULE_NAME).MirrorSceneDelegate</string>
+				</dict>
+			</array>
 		</dict>
 	</dict>
 	<key>UIRequiresFullScreen</key>

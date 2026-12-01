@@ -7,6 +7,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
         Storage.shared.prepare()
+        _ = ExternalScreen.shared // listening for a TV / glasses from the start
         return true
     }
 
@@ -45,7 +46,23 @@ final class ExternalScreen {
     /// Told when a TV is connected or disconnected (the playing film moves its picture).
     var onChange: (() -> Void)?
 
-    func connected(_ s: UIWindowScene) { scene = s; onChange?() }
+    private init() {
+        // Also listen for the TV's scene directly, in case iOS hands it over without going through
+        // MirrorSceneDelegate (whichever comes first wins; the same scene twice is harmless).
+        NotificationCenter.default.addObserver(forName: UIScene.willConnectNotification, object: nil, queue: .main) { [weak self] n in
+            if let ws = n.object as? UIWindowScene, ExternalScreen.isTV(ws) { self?.connected(ws) }
+        }
+        NotificationCenter.default.addObserver(forName: UIScene.didDisconnectNotification, object: nil, queue: .main) { [weak self] n in
+            if let s = n.object as? UIScene { self?.disconnected(s) }
+        }
+    }
+    static func isTV(_ s: UIWindowScene) -> Bool { s.session.role != .windowApplication }
+
+    func connected(_ s: UIWindowScene) {
+        guard s !== scene else { return }
+        scene = s; window = nil
+        onChange?()
+    }
     func disconnected(_ s: UIScene) {
         guard s === scene else { return }
         scene = nil; window = nil
@@ -55,8 +72,7 @@ final class ExternalScreen {
     func host() -> UIView? {
         if scene == nil {
             // (connected before anyone was listening, or handed over without telling the delegate)
-            scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-                .first { $0.session.role != .windowApplication && $0.activationState != .unattached }
+            scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first { ExternalScreen.isTV($0) }
         }
         guard let s = scene else { return nil }
         if window == nil {
