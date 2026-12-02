@@ -12,12 +12,10 @@ final class PlayerScreen: UIViewController {
     var onSkip: ((Int) -> Void)?
     var onSeek: ((Float) -> Void)?
     var onNext: (() -> Void)?
-    /// line the sound back up with the picture where the film is now (see watchSync)
-    var onResync: (() -> Void)?
     var menuProvider: (() -> UIMenu?)?
     /// Called when the screen changes size (the mpv picture layer follows it).
     var onLayout: (() -> Void)?
-    /// Pinch out to fill the screen edge to edge (cropping the picture), pinch in to fit it again.
+    /// iPad: pinch out to fill the screen edge to edge (cropping the picture), pinch in to fit it again.
     var onFill: ((Bool) -> Void)?
     private(set) var fill = false
 
@@ -57,48 +55,6 @@ final class PlayerScreen: UIViewController {
         }
     }
 
-    // ---- keeping the sound in step with the picture ----------------------------------------------------------
-    // Bluetooth headphones (AirPods above all) settle on how far behind they play only after the sound has been
-    // going for a moment, and change it again when they switch between modes; the player lined the sound up with
-    // the picture using the figure from before, so the sound runs slightly off until it slowly corrects itself.
-    // Watched here: when the delay iOS reports moves by 25 ms or more, the film is lined up again on the spot
-    // (a seek to where it already is, which picks up the new figure).
-    private var syncTimer: Timer?
-    private var syncedLatency: Double = -1
-    private static let syncQueue = DispatchQueue(label: "screenroom.sound-timing")
-
-    private func watchSync() {
-        guard syncTimer == nil else { return }
-        syncedLatency = -1
-        syncTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
-            // (asked off the main thread: the audio system can take a moment to answer)
-            PlayerScreen.syncQueue.async {
-                // only Bluetooth headphones and speakers change their delay as they play (and the simulator's
-                // pretend speaker would only ever cause needless jumps)
-                let s = AVAudioSession.sharedInstance()
-                let bt: Set<AVAudioSession.Port> = [.bluetoothA2DP, .bluetoothLE, .bluetoothHFP]
-                guard s.currentRoute.outputs.contains(where: { bt.contains($0.portType) }) else { return }
-                let l = s.outputLatency
-                DispatchQueue.main.async { self?.latencyNow(l) }
-            }
-        }
-    }
-    private var pendingLatency: Double = -1
-    private var lastResync = Date.distantPast
-    private func latencyNow(_ l: Double) {
-        guard l.isFinite, l >= 0 else { return }
-        if syncedLatency < 0 { syncedLatency = l; return }
-        guard abs(l - syncedLatency) >= 0.025 else { pendingLatency = -1; return }
-        // the new delay has to hold for two readings in a row (no lining up for a passing blip), and the film is
-        // lined up at most once every 10 seconds
-        guard abs(l - pendingLatency) < 0.01 else { pendingLatency = l; return }
-        guard playing, !scrubbing, Date().timeIntervalSince(lastResync) >= 10 else { return }
-        trace("sound timing: output delay \(Int(syncedLatency * 1000)) → \(Int(l * 1000)) ms, lining up again")
-        syncedLatency = l; pendingLatency = -1; lastResync = Date()
-        onResync?()
-    }
-    private func stopSync() { syncTimer?.invalidate(); syncTimer = nil }
-
     private func giveBackRemote() {
         for (cmd, target) in remoteTargets { cmd.removeTarget(target) }
         remoteTargets = []
@@ -108,7 +64,6 @@ final class PlayerScreen: UIViewController {
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         takeRemote()
-        watchSync()
         if #available(iOS 27.0, *), tvAccessory == nil {
             let c = UISceneConfiguration(name: "External", sessionRole: .windowExternalDisplayNonInteractive)
             c.delegateClass = MirrorSceneDelegate.self
@@ -121,7 +76,6 @@ final class PlayerScreen: UIViewController {
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
         giveBackRemote()
-        stopSync()
         if #available(iOS 27.0, *), let reg = tvAccessory as? UISceneAccessoryRegistration {
             reg.isEnabled = false
             unregisterSceneAccessory(reg)
@@ -213,7 +167,8 @@ final class PlayerScreen: UIViewController {
         catcher.isAccessibilityElement = true
         catcher.accessibilityLabel = "Show or hide the controls"
         catcher.addTarget(self, action: #selector(tapped), for: .touchUpInside)
-        view.addGestureRecognizer(UIPinchGestureRecognizer(target: self, action: #selector(pinched(_:))))
+        // (no pinch to fill the screen on the phone any more: it blew the film up and pushed it off to the left)
+        if !phone { view.addGestureRecognizer(UIPinchGestureRecognizer(target: self, action: #selector(pinched(_:)))) }
         view.addSubview(catcher)
         overlay.frame = view.bounds
         overlay.autoresizingMask = [.flexibleWidth, .flexibleHeight]

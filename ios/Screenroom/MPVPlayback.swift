@@ -97,7 +97,6 @@ final class MPVPlayback: NSObject {
         controller.onSkip = { [weak self] s in self?.skip(s) }
         controller.onSeek = { [weak self] f in self?.seek(to: f) }
         controller.onNext = { [weak self] in self?.next() }
-        controller.onResync = { [weak self] in self?.command(["seek", "0", "relative+exact"]) }
         controller.menuProvider = { [weak self] in self?.tracksMenu() }
         guard startEngine() else {
             bridge.emit("playback-error", ["title": item["title"] as? String ?? "", "code": "mpv", "details": "", "message": "The player couldn't start."])
@@ -129,6 +128,13 @@ final class MPVPlayback: NSObject {
             // Spatial Audio with head tracking on AirPods and shows "Multichannel" in Control Center; the older
             // audio-unit route only ever offered stereo there
             ("ao", "avfoundation,audiounit"),
+            // Big films (4K HDR remuxes, usually the TrueHD / Atmos ones) kept the phone so busy drawing the picture
+            // that the sound wasn't handed over in time: it stuttered on AirPods (Bluetooth leaves the least slack)
+            // and slipped out of step with the picture. The lighter drawing settings free the phone up (no visible
+            // difference at TV / glasses distance), and the sound now has half a second waiting instead of a fifth,
+            // with ten seconds of film read ahead.
+            ("profile", "fast"), ("hdr-compute-peak", "no"),
+            ("audio-buffer", "0.5"), ("demuxer-readahead-secs", "10"),
         ]
         for (k, v) in opts { mpv_set_option_string(h, k, v) }
         #if DEBUG
