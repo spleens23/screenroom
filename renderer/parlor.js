@@ -1219,9 +1219,12 @@ window.createParlor = function createParlor(ctx) {
   const volIco = (w) => { const sp = h('span', { class: 'npf-volico', 'aria-hidden': 'true' }); sp.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/>${w ? '<path d="M16.5 8.5a5 5 0 0 1 0 7M19.5 5.5a9 9 0 0 1 0 13"/>' : ''}</svg>`; return sp; };
   F.volRow = h('div', { class: 'npf-volrow', hidden: true }, volIco(false), F.volIn, volIco(true));
   F.tools = h('div', { class: 'npf-tools', 'data-navrow': '1' }, F.shuf, F.qbtn, F.out, F.rep);
+  // the heart beside the song's name: puts it in Highlights (or takes it out)
+  F.heart = h('button', { class: 'npf-heart heart-btn', 'data-b': 'heart', 'data-ids': '', title: 'Add to Highlights', 'aria-label': 'Love this song', 'aria-pressed': 'false',
+    onclick: (e) => { e.stopPropagation(); const id = F.heart.dataset.ids; if (id) toggleHeart([id]); } }, svg(ICON.heart, 'ico tiny'));
   F.queue = h('div', { class: 'npf-queue', hidden: true });
   F.body = h('div', { class: 'npf' }, F.stage, F.queue,
-      h('div', { class: 'npf-side' }, F.from, F.title, F.artist, F.album,
+      h('div', { class: 'npf-side' }, F.from, h('div', { class: 'npf-trow' }, h('div', { class: 'npf-tt' }, F.title, F.artist), F.heart), F.album,
         h('div', { class: 'npf-prog' }, F.scrub, F.pos, F.quality, F.left), F.ctrl, F.volRow, F.tools, F.where));
   // (the big-cover button is for a TV or computer; on an iPhone or iPad it's just the close button)
   F.melt = h('div', { class: 'npf-melt', 'aria-hidden': 'true' });
@@ -1556,6 +1559,8 @@ window.createParlor = function createParlor(ctx) {
       F.from.textContent = s.context && s.context.name
         ? `Playing from ${s.context.kind === 'album' ? 'the album' : s.context.kind === 'playlist' ? 'the playlist' : s.context.kind === 'artist' ? 'the artist' : ''} ${s.context.name}`.replace(/\s+/g, ' ') : '';
       F.title.textContent = t.title; F.artist.firstChild.textContent = t.artist; F.album.firstChild.textContent = t.album;
+      { const on = isHearted([t.id]); F.heart.dataset.ids = t.id; F.heart.classList.toggle('on', on); F.heart.setAttribute('aria-pressed', String(on));
+        F.heart.title = on ? 'Take out of Highlights' : 'Add to Highlights'; F.heart.replaceChildren(svg(on ? ICON.heartOn : ICON.heart, 'ico tiny')); }
       F.caption.replaceChildren(h('b', {}, t.title), h('span', {}, `${t.artist} — ${t.album}`));
     }
     const qlook = [t.id, s.route && s.route.spatial, s.route && s.route.name].join('|');
