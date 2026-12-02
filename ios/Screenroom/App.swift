@@ -94,7 +94,12 @@ final class ExternalScreen {
     /// The TV's picture size in pixels (what the film is drawn at).
     var pixels: CGSize { let b = bounds; return CGSize(width: b.width * scale, height: b.height * scale) }
     /// Back to mirroring the phone.
-    func release() { window?.isHidden = true; window = nil }
+    func release() {
+        // detaching the window from the TV's scene is what hands the TV back to mirroring (Apple, TN3187)
+        window?.isHidden = true
+        window?.windowScene = nil
+        window = nil
+    }
 }
 
 final class SceneDelegate: UIResponder, UIWindowSceneDelegate {

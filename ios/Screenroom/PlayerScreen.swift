@@ -18,6 +18,32 @@ final class PlayerScreen: UIViewController {
     var onFill: ((Bool) -> Void)?
     private(set) var fill = false
 
+    // iOS 27: an app only gets a scene on a TV / monitor / XR glasses (to draw the film on, full screen) after a
+    // view controller on screen registers a "scene accessory" for it; the Info.plist entry alone no longer does it.
+    // Registered by the player while it's showing, so the TV shows the film while one plays and mirrors the phone
+    // the rest of the time. (Kept as AnyObject: the type only exists on iOS 27.)
+    private var tvAccessory: AnyObject?
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        if #available(iOS 27.0, *), tvAccessory == nil {
+            let c = UISceneConfiguration(name: "External", sessionRole: .windowExternalDisplayNonInteractive)
+            c.delegateClass = MirrorSceneDelegate.self
+            let reg = registerSceneAccessory(UISceneAccessory.externalNonInteractive(sceneConfiguration: c))
+            reg.isEnabled = true
+            tvAccessory = reg
+        }
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        if #available(iOS 27.0, *), let reg = tvAccessory as? UISceneAccessoryRegistration {
+            reg.isEnabled = false
+            unregisterSceneAccessory(reg)
+            tvAccessory = nil
+        }
+    }
+
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         // The picture stays clear of the notch, the Dynamic Island and the rounded corners unless you pinch to fill.

@@ -88,8 +88,6 @@
 			</array>
 		</dict>
 	</dict>
-	<key>UIRequiresFullScreen</key>
-	<true/>
 	<key>UIStatusBarHidden</key>
 	<true/>
 	<!-- iPhone: the screens turn either way; films play on their side -->
