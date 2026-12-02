@@ -73,17 +73,28 @@ final class PlayerScreen: UIViewController {
         syncTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             // (asked off the main thread: the audio system can take a moment to answer)
             PlayerScreen.syncQueue.async {
-                let l = AVAudioSession.sharedInstance().outputLatency
+                // only Bluetooth headphones and speakers change their delay as they play (and the simulator's
+                // pretend speaker would only ever cause needless jumps)
+                let s = AVAudioSession.sharedInstance()
+                let bt: Set<AVAudioSession.Port> = [.bluetoothA2DP, .bluetoothLE, .bluetoothHFP]
+                guard s.currentRoute.outputs.contains(where: { bt.contains($0.portType) }) else { return }
+                let l = s.outputLatency
                 DispatchQueue.main.async { self?.latencyNow(l) }
             }
         }
     }
+    private var pendingLatency: Double = -1
+    private var lastResync = Date.distantPast
     private func latencyNow(_ l: Double) {
         guard l.isFinite, l >= 0 else { return }
         if syncedLatency < 0 { syncedLatency = l; return }
-        guard abs(l - syncedLatency) >= 0.025, playing, !scrubbing else { return }
+        guard abs(l - syncedLatency) >= 0.025 else { pendingLatency = -1; return }
+        // the new delay has to hold for two readings in a row (no lining up for a passing blip), and the film is
+        // lined up at most once every 10 seconds
+        guard abs(l - pendingLatency) < 0.01 else { pendingLatency = l; return }
+        guard playing, !scrubbing, Date().timeIntervalSince(lastResync) >= 10 else { return }
         trace("sound timing: output delay \(Int(syncedLatency * 1000)) → \(Int(l * 1000)) ms, lining up again")
-        syncedLatency = l
+        syncedLatency = l; pendingLatency = -1; lastResync = Date()
         onResync?()
     }
     private func stopSync() { syncTimer?.invalidate(); syncTimer = nil }
