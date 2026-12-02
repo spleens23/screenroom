@@ -2,9 +2,7 @@ import Foundation
 import CryptoKit
 
 /// Where everything lives.
-///  - Documents: your films (Screenroom) or songs (Parlor), the app's own folder in the Files app ("On My iPhone ›
-///    Screenroom"). Everything in it is read, however it's arranged; the app makes no folders of its own there
-///    (any folders in it are yours, or the ones a folder you bring in arrives in).
+///  - Documents/Films and Documents/Music: your films and songs ("On My iPad › Screenroom" in the Files app).
 ///  - Application Support/Screenroom: Screenroom's own small JSON files, cover art, profile pictures, and a
 ///    copy of the screens (web pages) the app shows.
 final class Storage {
@@ -21,9 +19,8 @@ final class Storage {
 
     private init() {
         docs = fm.urls(for: .documentDirectory, in: .userDomainMask)[0]
-        // films and songs go straight into the app's folder (no Films / Music folder inside it)
-        films = docs
-        music = docs
+        films = docs.appendingPathComponent("Films", isDirectory: true)
+        music = docs.appendingPathComponent("Music", isDirectory: true)
         let support = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         data = support.appendingPathComponent("Screenroom", isDirectory: true)
         art = data.appendingPathComponent("art", isDirectory: true)
@@ -32,17 +29,9 @@ final class Storage {
     }
 
     func prepare() {
-        // (the app's own data lives outside the Files app's folder)
-        for d in [data, art, avatars] {
+        // each app has its own folder in the Files app: Screenroom › Films, Parlor › Music
+        for d in [isParlorApp ? music : films, data, art, avatars] {
             try? fm.createDirectory(at: d, withIntermediateDirectories: true)
-        }
-        // The Films / Music folder earlier versions made in the app's folder: taken away if nothing was ever put in
-        // it (a folder with films or songs in it stays, and is read like any other folder of yours).
-        for name in ["Films", "Music"] {
-            let d = docs.appendingPathComponent(name, isDirectory: true)
-            if let kids = try? fm.contentsOfDirectory(atPath: d.path), kids.allSatisfy({ $0.hasPrefix(".") }) {
-                try? fm.removeItem(at: d)
-            }
         }
         // Profiles and progress are backed up; the cover-art cache (rebuilt by a scan) isn't.
         var cacheURL = art
