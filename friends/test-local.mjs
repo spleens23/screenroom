@@ -33,5 +33,15 @@ ok(r.ok && [...store.keys()].some((k) => k.startsWith('report:')), 'report kept'
 const old = a.code;
 r = await call('POST', '/v1/me/code', {}, a.token);
 ok(r.me.code !== old && !store.has('code:' + old.replace('-', '')), 'new code replaces the old one');
+const lk = await call('POST', '/v1/me/link', {}, a.token);
+ok(lk.ok && /^[2-9A-Z]{4}-[2-9A-Z]{4}$/.test(lk.link), 'a sign-in code for another device');
+const a2 = await call('POST', '/v1/link', { code: lk.link.toLowerCase() });
+ok(a2.ok && a2.id === a.id && a2.token !== a.token, 'the other device signs in with it, with its own token');
+r = await call('GET', '/v1/me', null, a2.token);
+ok(r.ok && r.me.name === 'Stella', 'the second device sees the same profile');
+r = await call('GET', '/v1/me', null, a.token);
+ok(r.ok, 'the first device still works');
+r = await call('POST', '/v1/link', { code: lk.link });
+ok(!r.ok, 'a sign-in code works only once');
 r = await call('DELETE', '/v1/me', null, a.token);
 ok(r.ok && !store.has('user:' + a.id), 'profile deleted');

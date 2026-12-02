@@ -936,12 +936,18 @@
       emit('parlor-updated', null);
       return ok({ found, missing: missing.length, state: parlorState() });
     },
-    playlistCreate: async (name, trackIds) => {
+    playlistCreate: async (name, trackIds, opts = {}) => {
       const okIds = visibleTrackIds();
       const p = pOf(prof().id);
       if (p.playlists.length >= 200) return fail('That is a lot of playlists already.');
       const pl = { id: await native('random', 4), name: String(name || '').replace(/[\u0000-\u001f]/g, '').trim().slice(0, 60) || 'New Playlist',
         tracks: (trackIds || []).filter((id) => okIds.has(id)).slice(0, 5000), created: Date.now() };
+      // (Highlights: the hearted songs; one per profile)
+      if (opts && opts.kind === 'highlights') {
+        const had = p.playlists.find((x) => x.kind === 'highlights');
+        if (had) { had.tracks = [...new Set(had.tracks.concat(pl.tracks))]; savePar(); return ok({ playlist: had, state: parlorState() }); }
+        pl.kind = 'highlights';
+      }
       p.playlists.push(pl);
       savePar();
       return ok({ playlist: pl, state: parlorState() });

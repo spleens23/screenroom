@@ -9,6 +9,8 @@
 // Storage (KV namespace FRIENDS):
 //   user:<id>   { id, th, code, name, avatar, photo, color, showcase, friends[], incoming[], outgoing[], blocked[], created, updated }
 //   code:<CODE> <id>
+//   link:<CODE> <id>   a one-time sign-in code for the same profile on another device (10 minutes)
+//   (user.ths: the hashed tokens of the profile's other devices, beside th, the first device's)
 //   report:<time>:<rand>  { by, about, reason, at, name, showcase }
 //   rl:<ip>:<hour>  how many profiles were made from one address this hour (a little rate limit)
 
@@ -54,8 +56,11 @@ async function auth(req, env) {
   const m = /^Bearer ([0-9a-f]{16})\.([0-9a-f]{64})$/.exec(req.headers.get('Authorization') || '');
   if (!m) return null;
   const u = await getUser(env, m[1]);
-  return u && u.th === (await sha(m[2])) ? u : null;
+  if (!u) return null;
+  const h = await sha(m[2]);
+  return u.th === h || (u.ths || []).includes(h) ? u : null;
 }
+const MAX_DEVICES = 10;
 
 async function me(env, u) {
   const load = async (ids) => (await Promise.all((ids || []).map((id) => getUser(env, id)))).filter(Boolean);
@@ -97,6 +102,24 @@ export default {
         return json({ ok: true, id, token: `${id}.${secret}`, code });
       }
 
+      // the same profile on another device: a sign-in code from the first one (made below) gets this device its own token
+      if (path === '/v1/link' && req.method === 'POST') {
+        const ip = req.headers.get('CF-Connecting-IP') || 'x';
+        const rl = `rl:link:${ip}:${Math.floor(Date.now() / 3600000)}`;
+        const n = Number(await env.FRIENDS.get(rl)) || 0;
+        if (n >= 20) return fail(429, 'Too many tries from here. Try again in an hour.');
+        await env.FRIENDS.put(rl, String(n + 1), { expirationTtl: 3700 });
+        const c = normCode(body.code);
+        const id = c.length === 8 && (await env.FRIENDS.get('link:' + c));
+        const lu = id && (await getUser(env, id));
+        if (!lu) return fail(404, 'That sign-in code didn’t work. Codes last 10 minutes; make a new one on your other device.');
+        await env.FRIENDS.delete('link:' + c); // (once only)
+        const secret = hex(rand(32));
+        lu.ths = [...(lu.ths || []), await sha(secret)].slice(-MAX_DEVICES);
+        await putUser(env, lu);
+        return json({ ok: true, id: lu.id, token: `${lu.id}.${secret}`, code: lu.code });
+      }
+
       const u = await auth(req, env);
       if (!u) return fail(401, 'This friend profile isn’t recognised. Set it up again in Parlor.');
 
@@ -120,6 +143,12 @@ export default {
         await env.FRIENDS.delete('code:' + normCode(u.code));
         await env.FRIENDS.delete('user:' + u.id);
         return json({ ok: true });
+      }
+      if (path === '/v1/me/link' && req.method === 'POST') {
+        let c = newCode();
+        for (let i = 0; i < 5 && (await env.FRIENDS.get('link:' + normCode(c))); i++) c = newCode();
+        await env.FRIENDS.put('link:' + normCode(c), u.id, { expirationTtl: 600 });
+        return json({ ok: true, link: c, minutes: 10 });
       }
       if (path === '/v1/me/code' && req.method === 'POST') {
         await env.FRIENDS.delete('code:' + normCode(u.code));

@@ -8,13 +8,16 @@ final class MusicPlayer {
     static let shared = MusicPlayer()
     weak var bridge: Bridge?
 
-    private let player = AVPlayer()
+    // A queue player with the next song already loaded behind the one playing, so one song runs straight into the
+    // next with no gap (live albums, DJ mixes, albums that flow from track to track)
+    private let player = AVQueuePlayer()
+    private var upcoming: (item: AVPlayerItem, index: Int)?
+    private var itemObserver: NSKeyValueObservation?
     private var queue: [[String: Any]] = []
     private var index = -1
     private var context: Any?
     private var volume: Float = 1
     private var muted = false
-    private var endObserver: NSObjectProtocol?
     private var timeObserver: Any?
     private var rateObserver: NSKeyValueObservation?
     private var statusObserver: NSKeyValueObservation?
@@ -32,6 +35,10 @@ final class MusicPlayer {
         }
         rateObserver = player.observe(\.timeControlStatus, options: [.new]) { [weak self] _, _ in
             DispatchQueue.main.async { self?.emit(); self?.updateNowPlaying() }
+        }
+        player.actionAtItemEnd = .advance
+        itemObserver = player.observe(\.currentItem, options: [.new]) { [weak self] _, _ in
+            DispatchQueue.main.async { self?.movedOn() }
         }
         setUpRemote()
         // AirPods put in or taken out, Spatial Audio switched on or off in Control Center: the page shows it
@@ -150,16 +157,64 @@ final class MusicPlayer {
         }
         prepareSession()
         index = i
+        let item = makeItem(path)
+        watchStatus(item, title: queue[i]["title"] as? String ?? "That song")
+        upcoming = nil
+        player.removeAllItems()
+        player.insert(item, after: nil)
+        player.volume = muted ? 0 : volume
+        player.play()
+        loadNext()
+        emit()
+        updateNowPlaying(newTrack: true)
+    }
+
+    private func makeItem(_ path: String) -> AVPlayerItem {
         let item = AVPlayerItem(url: URL(fileURLWithPath: path))
         // surround songs always spatialized; stereo ones too when "Spatialize Stereo" is on in Control Center
         item.allowedAudioSpatializationFormats = .monoStereoAndMultichannel
-        if let o = endObserver { NotificationCenter.default.removeObserver(o) }
-        endObserver = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main) { [weak self] _ in
-            self?.next(auto: true)
+        return item
+    }
+
+    /// The song that comes after this one (repeat and the end of the queue taken into account), or nil.
+    private var nextIndex: Int? {
+        guard index >= 0, !queue.isEmpty else { return nil }
+        if repeatMode == "one" { return index }
+        if index + 1 < queue.count { return index + 1 }
+        return repeatMode == "all" ? 0 : nil
+    }
+
+    /// Puts the next song behind the one playing (again, whenever the queue, shuffle or repeat changes).
+    private func loadNext() {
+        guard link == nil, let cur = player.currentItem else { return }
+        for it in player.items() where it !== cur { player.remove(it) }
+        upcoming = nil
+        guard let n = nextIndex, n < queue.count, let path = queue[n]["path"] as? String else { return }
+        let item = makeItem(path)
+        player.insert(item, after: cur)
+        upcoming = (item, n)
+    }
+
+    /// The queue player moved on by itself: the song ended and the next one, already loaded, carried straight on.
+    private func movedOn() {
+        guard link == nil, index >= 0 else { return }
+        let cur = player.currentItem
+        if let u = upcoming, cur === u.item {
+            index = u.index
+            upcoming = nil
+            watchStatus(u.item, title: queue.indices.contains(index) ? (queue[index]["title"] as? String ?? "That song") : "That song")
+            loadNext()
+            emit()
+            updateNowPlaying(newTrack: true)
+        } else if cur == nil, upcoming == nil, player.rate == 0 || player.items().isEmpty {
+            // the last song ended and nothing follows
+            stop()
         }
-        // a song the phone can't play (Dolby TrueHD, a damaged file) is skipped, with a word about it
-        let title = queue[i]["title"] as? String ?? "That song"
-        statusObserver = item.observe(\.status, options: [.new]) { [weak self] it, _ in
+    }
+
+    // a song the phone can't play (Dolby TrueHD, a damaged file) is skipped, with a word about it
+    private func watchStatus(_ item: AVPlayerItem, title: String) {
+        statusObserver = item.observe(\.status, options: [.initial, .new]) { [weak self] it, _ in
             DispatchQueue.main.async {
                 guard let self, self.player.currentItem === it else { return }
                 if it.status == .readyToPlay { self.failsInARow = 0; return }
@@ -171,11 +226,6 @@ final class MusicPlayer {
                 if self.index + 1 < self.queue.count { self.go(to: self.index + 1) } else { self.stop() }
             }
         }
-        player.replaceCurrentItem(with: item)
-        player.volume = muted ? 0 : volume
-        player.play()
-        emit()
-        updateNowPlaying(newTrack: true)
     }
 
     func command(_ cmd: String, _ arg: Any?) -> [String: Any]? {
@@ -208,12 +258,13 @@ final class MusicPlayer {
             }
         default: break
         }
+        if ["clear", "shuffle", "repeat", "enqueue"].contains(cmd) { loadNext() }
         emit()
         return snapshot()
     }
 
     private func next(auto: Bool) {
-        if auto && repeatMode == "one" { player.seek(to: .zero); player.play(); return }
+        if auto && repeatMode == "one" { go(to: index); return }
         if index + 1 < queue.count { go(to: index + 1) }
         else if repeatMode == "all" && !queue.isEmpty { go(to: 0) }
         else if auto { stop() } else { player.seek(to: .zero); player.pause(); emit() }
@@ -247,9 +298,10 @@ final class MusicPlayer {
     func stop() {
         if let l = link { l.pause(); l.forget(); KeepAwake.shared.stop() }
         player.pause()
-        player.replaceCurrentItem(with: nil)
-        queue = []
+        upcoming = nil
         index = -1
+        player.removeAllItems()
+        queue = []
         shuffle = false; unshuffled = nil
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
         emit()
@@ -269,7 +321,8 @@ final class MusicPlayer {
         link = nil
         if let room {
             player.pause()
-            player.replaceCurrentItem(with: nil)
+            upcoming = nil
+            player.removeAllItems()
             let l = SonosLink(room: room, tracks: { [weak self] in self?.queue ?? [] })
             l.onUpdate = { [weak self] i, ended in self?.sonosMoved(i, ended) }
             l.onProblem = { [weak self] m in self?.bridge?.emit("notice", m) }

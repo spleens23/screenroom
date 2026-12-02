@@ -97,7 +97,7 @@ contextBridge.exposeInMainWorld('api', {
   parlorCoverSet: (key, choice) => ipcRenderer.invoke('parlor-cover-set', key, choice || null),
   parlorMotionSet: (key, how) => ipcRenderer.invoke('parlor-motion-set', key, how || 'files'),
   parlorCoversAuto: () => ipcRenderer.invoke('parlor-covers-auto'),
-  playlistCreate: (name, trackIds) => ipcRenderer.invoke('playlist-create', name, trackIds),
+  playlistCreate: (name, trackIds, opts) => ipcRenderer.invoke('playlist-create', name, trackIds, opts),
   playlistUpdate: (id, patch) => ipcRenderer.invoke('playlist-update', id, patch),
   playlistDelete: (id) => ipcRenderer.invoke('playlist-delete', id),
   musicPlay: (req) => ipcRenderer.invoke('music-play', req),

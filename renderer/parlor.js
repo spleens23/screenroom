@@ -27,6 +27,8 @@ window.createParlor = function createParlor(ctx) {
   const svg = (markup, cls) => { const s = document.createElement('span'); s.className = cls || 'ico'; s.innerHTML = markup; return s; };
   const ICON = {
     play: '<svg viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z"/></svg>',
+    heart: '<svg viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M12 20.5s-7.5-4.6-9.3-9.3C1.4 7.7 3.6 4.5 7 4.5c2.1 0 3.5 1.2 5 3 1.5-1.8 2.9-3 5-3 3.4 0 5.6 3.2 4.3 6.7-1.8 4.7-9.3 9.3-9.3 9.3z"/></svg>',
+    heartOn: '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 20.5s-7.5-4.6-9.3-9.3C1.4 7.7 3.6 4.5 7 4.5c2.1 0 3.5 1.2 5 3 1.5-1.8 2.9-3 5-3 3.4 0 5.6 3.2 4.3 6.7-1.8 4.7-9.3 9.3-9.3 9.3z"/></svg>',
     pause: '<svg viewBox="0 0 24 24"><path d="M6 4h4v16H6zM14 4h4v16h-4z"/></svg>',
     next: '<svg viewBox="0 0 24 24"><path d="M4 5l9 7-9 7zM13 5l9 7-9 7z"/></svg>',
     prev: '<svg viewBox="0 0 24 24"><path d="M20 5l-9 7 9 7zM11 5l-9 7 9 7z"/></svg>',
@@ -140,8 +142,51 @@ window.createParlor = function createParlor(ctx) {
       ...(arts.length >= 4 ? arts : arts.slice(0, 1)).map((a) => h('img', { src: fileUrl(a.art), alt: '' })),
       arts.length ? null : h('div', { class: 'cover-blank list' }, h('span', {}, '≡')));
     return h('button', { class: 'card pcard', 'data-key': 'pl:' + pl.id, title: pl.name, onclick: () => go('playlist:' + pl.id) },
-      mosaic, h('div', { class: 'pcard-t' }, pl.name), h('div', { class: 'pcard-s' }, plural(pl.tracks.length, 'song')));
+      mosaic, h('div', { class: 'pcard-t' }, pl.kind === 'highlights' ? svg(ICON.heartOn, 'ico tiny hl-mark') : null, pl.name), h('div', { class: 'pcard-s' }, plural(pl.tracks.length, 'song')));
   }
+  // ---- Highlights: the hearted songs, kept as a playlist of their own (made the first time a heart is pressed) ----
+  const highlights = () => (P.playlists || []).find((pl) => pl.kind === 'highlights');
+  const isHearted = (ids) => { const hl = highlights(); if (!hl || !ids.length) return false; const s = new Set(hl.tracks); return ids.every((id) => s.has(id)); };
+  /** Heart a song (or every song of an album); pressed again, the heart comes off. */
+  async function toggleHeart(ids) {
+    if (!ids.length) return;
+    let hl = highlights();
+    const on = !isHearted(ids);
+    let r;
+    if (!hl) {
+      if (!on) return;
+      r = await api.playlistCreate('Highlights', ids, { kind: 'highlights' });
+    } else if (on) {
+      const have = new Set(hl.tracks);
+      r = await api.playlistUpdate(hl.id, { add: ids.filter((id) => !have.has(id)) });
+    } else {
+      const off = new Set(ids);
+      r = await api.playlistUpdate(hl.id, { tracks: hl.tracks.filter((id) => !off.has(id)) });
+    }
+    if (!r || r.ok === false) return ctx.flash((r && r.error) || "Couldn't change Highlights");
+    P = r.state;
+    // every heart on screen for these songs shows the change (the album's own heart too)
+    document.querySelectorAll('.heart-btn').forEach((b) => {
+      const bi = (b.dataset.ids || '').split(',').filter(Boolean);
+      if (!bi.length) return;
+      const now = isHearted(bi);
+      b.classList.toggle('on', now); b.setAttribute('aria-pressed', String(now));
+      b.replaceChildren(svg(now ? ICON.heartOn : ICON.heart, 'ico tiny'));
+      if (b.dataset.label) b.append(now ? 'Loved' : 'Love');
+    });
+    if (view === 'playlist:' + (highlights() || {}).id || view === 'playlists' || view === 'home') render();
+  }
+  /** The heart button for a song (or an album, with label) */
+  function heartBtn(ids, what, label) {
+    const on = isHearted(ids);
+    const b = h('button', { class: (label ? 'btn secondary ' : 'rowbtn ') + 'heart-btn' + (on ? ' on' : ''), 'data-ids': ids.join(','), 'aria-pressed': String(on),
+      title: on ? `Take ${what} out of Highlights` : `Add ${what} to Highlights`, 'aria-label': `Love ${what}`,
+      onclick: (e) => { e.stopPropagation(); toggleHeart(ids); } }, svg(on ? ICON.heartOn : ICON.heart, 'ico tiny'));
+    if (label) { b.dataset.label = '1'; b.append(on ? 'Loved' : 'Love'); }
+    return b;
+  }
+  // Highlights first wherever playlists are listed
+  const playlistsHLFirst = () => { const hl = highlights(); return hl ? [hl, ...P.playlists.filter((pl) => pl !== hl)] : P.playlists; };
   // the library's songs, one per place in each album (an album there in stereo and in spatial audio: the version it plays)
   const libIds = () => P.albums.flatMap((a) => a.tracks);
   // Spatial Audio: Dolby Atmos and other surround songs, whichever version their album plays
@@ -187,7 +232,7 @@ window.createParlor = function createParlor(ctx) {
         ctx.standalone ? row('Made for Today', dailyMixes().map(mixCard)) : null,
         row('Recently Played', recent.map(albumCard)),
         row('Recently Added', added.map(albumCard)),
-        row('Playlists', P.playlists.map(playlistCard)),
+        row('Playlists', playlistsHLFirst().map(playlistCard)),
         h('section', { class: 'row' }, h('h2', {}, 'All Albums'), grid(P.albums.map(albumCard)))));
   }
 
@@ -224,7 +269,7 @@ window.createParlor = function createParlor(ctx) {
           numbered ? h('td', { class: 'n' }, i + 1) : null,
           h('td', { class: 'nm' }, h('span', { class: 'nm-t' }, t.title, t.explicit ? h('span', { class: 'e' }, 'E') : null), h('small', { class: 'nm-s' }, `${t.artist} — ${t.album}`)), h('td', { class: 't' }, mmss(t.duration)),
           h('td', { class: 'ar' }, t.artist), h('td', { class: 'al' }, t.album), h('td', { class: 'g' }, t.genre || ''),
-          h('td', { class: 'x' }, removable
+          h('td', { class: 'x' }, heartBtn([id], t.title), removable
             ? h('button', { class: 'rowbtn', title: 'Remove from playlist', onclick: () => removable(i) }, '✕')
             : h('button', { class: 'rowbtn', title: 'Add to a playlist', onclick: () => pickPlaylist([id]) }, '+')));
       })));
@@ -563,10 +608,25 @@ window.createParlor = function createParlor(ctx) {
         await saveAcct({ id: r.id, token: r.token });
         await refreshFriends(); render();
       } }, 'Make My Profile');
+      // already have one on another phone, iPad or computer: its sign-in code brings the same profile here
+      const link = h('input', { type: 'text', class: 'pname-input fr-add', maxlength: '12', placeholder: 'Sign-in code, like 7KQ2-M9XD', autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false' });
+      const go2 = h('button', { class: 'btn secondary', onclick: async () => {
+        if (!link.value.trim()) { link.focus(); return; }
+        go2.disabled = true;
+        const r = await fr('POST', '/v1/link', { code: link.value });
+        go2.disabled = false;
+        if (!r.ok) { ctx.flash(r.error); return; }
+        await saveAcct({ id: r.id, token: r.token });
+        await refreshFriends(); render();
+      } }, 'Sign In');
+      link.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); go2.click(); } });
       return page('Profile', h('div', { class: 'fr-setup' },
-        h('p', { class: 'pnote' }, 'Make a friend profile to swap codes with friends and show them a song or album you love.'),
+        h('p', { class: 'pnote' }, 'A friend profile is optional: make one only if you want to swap codes with friends and show them a song or album you love.'),
         h('h3', {}, 'Pick a picture'), pics, name, h('div', { class: 'btns pbtns' }, go1),
-        h('p', { class: 'pnote small' }, 'Friends you accept see your name, picture and the song or album you choose. Nothing else from your library leaves this device.')));
+        h('p', { class: 'pnote small' }, 'Friends you accept see your name, picture and the song or album you choose. Nothing else from your library leaves this device.'),
+        h('h3', { class: 'fr-h2' }, 'Already have a profile on another device?'),
+        h('p', { class: 'pnote small' }, 'On that device, open Profile and tap Use on Another Device, then type the code here.'),
+        h('div', { class: 'fr-addrow' }, link, go2)));
     }
     if (!FR.me) {
       refreshFriends();
@@ -591,6 +651,11 @@ window.createParlor = function createParlor(ctx) {
           h('div', { class: 'btns fr-code-btns' },
             h('button', { class: 'btn secondary', onclick: shareCode }, navigator.share ? 'Share Code' : 'Copy Code'),
             h('button', { class: 'btn secondary', onclick: () => nameDialog('Your Name', me.name, 'Save', async (nm) => { if (took(await fr('PUT', '/v1/me', { name: nm }))) { closeOverlay(); render(); } else ctx.flash(FR.error); }) }, 'Rename'),
+            h('button', { class: 'btn secondary', onclick: async () => {
+              const r = await fr('POST', '/v1/me/link');
+              if (!r.ok) { ctx.flash(r.error); return; }
+              await ctx.confirm(`Sign-in code: ${r.link}`, `On your other iPhone, iPad or computer, open Parlor › Profile and type this code under “Already have a profile on another device?”. It works once, for the next ${r.minutes || 10} minutes.`, 'Done', 'Close');
+            } }, 'Use on Another Device'),
             h('button', { class: 'btn secondary', onclick: async () => {
               if (!(await ctx.confirm('Get a new friend code?', 'Your old code stops working. Friends you have stay friends.', 'New Code', 'Cancel'))) return;
               took(await fr('POST', '/v1/me/code')); render();
@@ -624,7 +689,7 @@ window.createParlor = function createParlor(ctx) {
     page('Playlists', grid([
       h('button', { class: 'card pcard newpl', 'data-key': 'pl:new', onclick: () => newPlaylist([]) },
         h('div', { class: 'cover cover-blank list' }, h('span', {}, '+')), h('div', { class: 'pcard-t' }, 'New Playlist'), h('div', { class: 'pcard-s' }, ' ')),
-      ...P.playlists.map(playlistCard)]));
+      ...playlistsHLFirst().map(playlistCard)]));
   }
   function renderPlaylist(id) {
     const pl = P.playlists.find((x) => x.id === id);
@@ -636,14 +701,14 @@ window.createParlor = function createParlor(ctx) {
       h('div', { class: 'btns pbtns' },
         pl.tracks.length ? h('button', { class: 'btn primary', onclick: () => playIds(pl.tracks, 0, ctxp) }, svg(ICON.play), 'Play') : null,
         pl.tracks.length ? h('button', { class: 'btn secondary', onclick: () => playIds(shuffle(pl.tracks), 0, ctxp) }, svg(ICON.shuffle), 'Shuffle') : null,
-        h('button', { class: 'btn secondary', onclick: () => renamePlaylist(pl) }, 'Rename'),
-        h('button', { class: 'btn secondary danger', onclick: async () => {
+        pl.kind === 'highlights' ? null : h('button', { class: 'btn secondary', onclick: () => renamePlaylist(pl) }, 'Rename'),
+        pl.kind === 'highlights' ? null : h('button', { class: 'btn secondary danger', onclick: async () => {
           if (!(await ctx.confirm(`Delete the playlist “${pl.name}”?`, 'The songs stay in your library.', 'Delete', 'Cancel', true))) return;
           const r = await api.playlistDelete(pl.id); P = r.state; go('playlists');
         } }, 'Delete')),
       pl.tracks.length ? songTable(pl.tracks, { context: ctxp, numbered: true, removable: async (i) => {
         const r = await api.playlistUpdate(pl.id, { removeAt: i }); P = r.state; render();
-      } }) : h('p', { class: 'pnote' }, 'Empty for now. Add songs with + on any album or song.'));
+      } }) : h('p', { class: 'pnote' }, pl.kind === 'highlights' ? 'Press the heart on any song or album and it lands here.' : 'Empty for now. Add songs with + on any album or song.'));
   }
 
   function renderSearch(q) {
@@ -715,6 +780,7 @@ window.createParlor = function createParlor(ctx) {
             h('button', { class: 'btn primary', onclick: () => playIds(ids, 0, ctxa) }, svg(ICON.play), 'Play'),
             h('button', { class: 'btn secondary', onclick: () => playIds(shuffle(ids), 0, ctxa) }, svg(ICON.shuffle), 'Shuffle'),
             h('button', { class: 'btn secondary', onclick: () => pickPlaylist(ids) }, '+ Playlist'),
+            heartBtn(ids, `“${a.title}”`, true),
             api.parlorPin ? h('button', { class: 'btn secondary pin-btn' + (isPinned(a) ? ' on' : ''), 'aria-pressed': String(isPinned(a)), onclick: () => togglePin(a) },
               svg(ICON.pin), isPinned(a) ? 'Pinned' : 'Pin') : null,
             P.player && P.player.playing ? h('button', { class: 'btn secondary', onclick: () => queueUp(ids, true, a.title) }, svg(ICON.queue), 'Play Next') : null,
@@ -739,6 +805,7 @@ window.createParlor = function createParlor(ctx) {
             h('td', { class: 't' }, mmss(t.duration)),
             h('td', { class: 'x' },
               P.player && P.player.playing ? h('button', { class: 'rowbtn qadd', title: 'Play next', 'aria-label': `Play ${t.title} next`, onclick: () => queueUp([t.id], true, t.title) }, svg(ICON.queue, 'ico tiny')) : null,
+              heartBtn([t.id], t.title),
               h('button', { class: 'rowbtn', title: 'Add to a playlist', onclick: () => pickPlaylist([t.id]) }, '+')))];
         }).flat())));
     $('#modal-body').replaceChildren(body);

@@ -510,6 +510,16 @@ html body .accent-swatches .swatch.on { box-shadow: 0 0 0 3px var(--fg, #1e1a16)
   html body.ios-app.parlor.parlor.parlor #nav #search { min-width: 120px; flex: 0 1 220px; }
   html body.ios-app.parlor.parlor.parlor #nav .brand, html body.ios-app.parlor.parlor.parlor #settings-btn { flex-shrink: 0; }
 }
+/* iPad held upright: too narrow for the search box beside the sections and buttons (it shrank to a sliver), so it
+   gets its own full-width row under them, the same size as on a phone; the page starts below the taller bar */
+@media (min-width: 601px) and (orientation: portrait) and (pointer: coarse) {
+  html body.parlor.parlor.parlor #nav, html body.parlor.parlor.parlor #nav.solid { height: auto; flex-wrap: wrap; row-gap: 10px;
+    padding-bottom: 12px; overflow: visible; }
+  html body.parlor.parlor.parlor #nav .nav-right { display: contents; }
+  html body.ios-app.parlor.parlor.parlor #nav #search { display: block; order: 10; flex: 1 1 100%; width: 100%; min-width: 0; max-width: none;
+    height: 42px; margin: 0; padding: 0 14px; font-size: 16px; border-radius: 12px; }
+  html body.parlor.parlor.parlor #main { padding-top: calc(var(--navh, 120px) + 12px); }
+}
 @media (min-width: 601px) and (pointer: coarse) {
   /* bigger album covers, filling the width evenly */
   html body.parlor.parlor.parlor { --pcard-w: clamp(190px, calc((100vw - 8% - 3 * 22px) / 4.3), 270px); }
@@ -846,3 +856,15 @@ html body:not(#_) #npfull .npf-q.downmix { color: rgba(255,255,255,.8); }
     -webkit-mask-image: linear-gradient(to bottom, transparent, #000 24px, #000 calc(100% - 32px), transparent);
     mask-image: linear-gradient(to bottom, transparent, #000 24px, #000 calc(100% - 32px), transparent); }
 }
+
+/* ---- hearts (Highlights) ---- */
+html body.parlor .heart-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; vertical-align: middle; }
+html body.parlor .heart-btn .ico { display: inline-flex; width: 20px; height: 20px; }
+html body.parlor .heart-btn .ico svg { width: 100%; height: 100%; }
+html body.parlor .rowbtn.heart-btn { color: #8a837b; }
+html body.parlor .heart-btn.on, html body.parlor .rowbtn.heart-btn.on { color: #e0475b; }
+html body.parlor .pcard-t .hl-mark { display: inline-flex; width: 14px; height: 14px; margin-right: 5px; color: #e0475b; vertical-align: -1px; }
+html body.parlor .pcard-t .hl-mark svg { width: 100%; height: 100%; }
+/* the buttons at the end of a song's row (heart, +, play next): the column is as wide as they are */
+html body.parlor.parlor.parlor.parlor table.songs td.x, html body.parlor.parlor.parlor.parlor table.songs th.x,
+html body.parlor.parlor.parlor.parlor .palbum table.songs tr.srow td:last-child { width: 1% !important; white-space: nowrap; }
