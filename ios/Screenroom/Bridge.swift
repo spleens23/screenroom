@@ -183,7 +183,7 @@ final class Bridge: NSObject, WKScriptMessageHandler {
             return ["name": file, "path": saved]
         case "pickMotion":
             // an album's moving cover: arg 0 is the album's folder, arg 1 "photos" / "files" / "remove"
-            guard let dir: String = arg(a, 0), st.isInside(dir + "/x", st.music) || st.linked.contains(where: { st.isInside(dir + "/x", $0) }) else { throw ScreenroomError("That album isn't in Parlor's Music folder.") }
+            guard let dir: String = arg(a, 0), st.isInside(dir + "/x", st.music) || st.linked.contains(where: { st.isInside(dir + "/x", $0) }) else { throw ScreenroomError("That album isn't in Parlor's folder.") }
             let how: String = arg(a, 1) ?? "photos"
             let url = URL(fileURLWithPath: dir)
             if how == "remove" {

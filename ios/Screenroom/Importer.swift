@@ -70,7 +70,7 @@ final class Importer: NSObject, UIDocumentPickerDelegate, PHPickerViewController
         return videoExtensions.contains(e) || audioExtensions.contains(e)
     }
 
-    /// Copy (or move) a file or a whole folder into Films / Music. Returns how many films and songs came in.
+    /// Copy (or move) a file or a whole folder into the app's folder. Returns how many films and songs came in.
     @discardableResult
     func bringIn(_ url: URL, copy: Bool = false) -> Int {
         let scoped = url.startAccessingSecurityScopedResource()
@@ -97,7 +97,7 @@ final class Importer: NSObject, UIDocumentPickerDelegate, PHPickerViewController
         return place(url, in: dir, name: url.lastPathComponent, copy: copy) ? 1 : 0
     }
 
-    /// A folder keeps its own layout inside Films (if it has films) and Music (if it has songs).
+    /// A folder keeps its own name and layout inside the app's folder.
     private func bringInFolder(_ folder: URL) -> Int {
         guard let e = st.fm.enumerator(at: folder, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { return 0 }
         var files: [URL] = []
