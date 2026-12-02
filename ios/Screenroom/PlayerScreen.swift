@@ -1,6 +1,7 @@
 import AVFoundation
 import AVKit
 import UIKit
+import MediaPlayer
 
 /// The player screen: the picture, and Screenroom's controls over it (they fade after a few seconds; a tap
 /// brings them back).
@@ -11,6 +12,8 @@ final class PlayerScreen: UIViewController {
     var onSkip: ((Int) -> Void)?
     var onSeek: ((Float) -> Void)?
     var onNext: (() -> Void)?
+    /// line the sound back up with the picture where the film is now (see watchSync)
+    var onResync: (() -> Void)?
     var menuProvider: (() -> UIMenu?)?
     /// Called when the screen changes size (the mpv picture layer follows it).
     var onLayout: (() -> Void)?
@@ -24,8 +27,77 @@ final class PlayerScreen: UIViewController {
     // the rest of the time. (Kept as AnyObject: the type only exists on iOS 27.)
     private var tvAccessory: AnyObject?
 
+    // ---- AirPods and Control Center: a press on the AirPods' stem (or Play / Pause in Control Center, on the Lock
+    // Screen, or on a Bluetooth remote) pauses and plays the film; a double press skips ahead 10 seconds and a
+    // triple press back 10, like the buttons on screen. Only while the player is showing. ------------------------
+    /// true while a film's player is on screen (Parlor's music player leaves these presses to it then)
+    static private(set) var showing = false
+    private var remoteTargets: [(MPRemoteCommand, Any)] = []
+
+    private func takeRemote() {
+        guard remoteTargets.isEmpty else { return }
+        PlayerScreen.showing = true
+        let c = MPRemoteCommandCenter.shared()
+        let on = { (cmd: MPRemoteCommand, run: @escaping (MPRemoteCommandEvent) -> MPRemoteCommandHandlerStatus) in
+            cmd.isEnabled = true
+            self.remoteTargets.append((cmd, cmd.addTarget(handler: run)))
+        }
+        on(c.togglePlayPauseCommand) { [weak self] _ in self?.onToggle?(); return .success }
+        on(c.pauseCommand) { [weak self] _ in if self?.playing == true { self?.onToggle?() }; return .success }
+        on(c.playCommand) { [weak self] _ in if self?.playing == false { self?.onToggle?() }; return .success }
+        on(c.nextTrackCommand) { [weak self] _ in self?.onSkip?(10); return .success }
+        on(c.previousTrackCommand) { [weak self] _ in self?.onSkip?(-10); return .success }
+        c.skipForwardCommand.preferredIntervals = [10]; c.skipBackwardCommand.preferredIntervals = [10]
+        on(c.skipForwardCommand) { [weak self] _ in self?.onSkip?(10); return .success }
+        on(c.skipBackwardCommand) { [weak self] _ in self?.onSkip?(-10); return .success }
+        on(c.changePlaybackPositionCommand) { [weak self] e in
+            guard let self, let e = e as? MPChangePlaybackPositionCommandEvent, self.duration > 0 else { return .commandFailed }
+            self.onSeek?(Float(e.positionTime / self.duration))
+            return .success
+        }
+    }
+
+    // ---- keeping the sound in step with the picture ----------------------------------------------------------
+    // Bluetooth headphones (AirPods above all) settle on how far behind they play only after the sound has been
+    // going for a moment, and change it again when they switch between modes; the player lined the sound up with
+    // the picture using the figure from before, so the sound runs slightly off until it slowly corrects itself.
+    // Watched here: when the delay iOS reports moves by 25 ms or more, the film is lined up again on the spot
+    // (a seek to where it already is, which picks up the new figure).
+    private var syncTimer: Timer?
+    private var syncedLatency: Double = -1
+    private static let syncQueue = DispatchQueue(label: "screenroom.sound-timing")
+
+    private func watchSync() {
+        guard syncTimer == nil else { return }
+        syncedLatency = -1
+        syncTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            // (asked off the main thread: the audio system can take a moment to answer)
+            PlayerScreen.syncQueue.async {
+                let l = AVAudioSession.sharedInstance().outputLatency
+                DispatchQueue.main.async { self?.latencyNow(l) }
+            }
+        }
+    }
+    private func latencyNow(_ l: Double) {
+        guard l.isFinite, l >= 0 else { return }
+        if syncedLatency < 0 { syncedLatency = l; return }
+        guard abs(l - syncedLatency) >= 0.025, playing, !scrubbing else { return }
+        trace("sound timing: output delay \(Int(syncedLatency * 1000)) → \(Int(l * 1000)) ms, lining up again")
+        syncedLatency = l
+        onResync?()
+    }
+    private func stopSync() { syncTimer?.invalidate(); syncTimer = nil }
+
+    private func giveBackRemote() {
+        for (cmd, target) in remoteTargets { cmd.removeTarget(target) }
+        remoteTargets = []
+        PlayerScreen.showing = false
+    }
+
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        takeRemote()
+        watchSync()
         if #available(iOS 27.0, *), tvAccessory == nil {
             let c = UISceneConfiguration(name: "External", sessionRole: .windowExternalDisplayNonInteractive)
             c.delegateClass = MirrorSceneDelegate.self
@@ -37,6 +109,8 @@ final class PlayerScreen: UIViewController {
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
+        giveBackRemote()
+        stopSync()
         if #available(iOS 27.0, *), let reg = tvAccessory as? UISceneAccessoryRegistration {
             reg.isEnabled = false
             unregisterSceneAccessory(reg)

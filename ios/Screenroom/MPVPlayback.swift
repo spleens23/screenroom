@@ -97,6 +97,7 @@ final class MPVPlayback: NSObject {
         controller.onSkip = { [weak self] s in self?.skip(s) }
         controller.onSeek = { [weak self] f in self?.seek(to: f) }
         controller.onNext = { [weak self] in self?.next() }
+        controller.onResync = { [weak self] in self?.command(["seek", "0", "relative+exact"]) }
         controller.menuProvider = { [weak self] in self?.tracksMenu() }
         guard startEngine() else {
             bridge.emit("playback-error", ["title": item["title"] as? String ?? "", "code": "mpv", "details": "", "message": "The player couldn't start."])

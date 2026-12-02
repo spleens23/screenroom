@@ -381,12 +381,14 @@ final class MusicPlayer {
     private func setUpRemote() {
         let c = MPRemoteCommandCenter.shared()
         // (each goes to the speaker instead while Parlor is playing on one)
-        c.playCommand.addTarget { [weak self] _ in _ = self?.command("play", nil); return .success }
-        c.pauseCommand.addTarget { [weak self] _ in _ = self?.command("pause", nil); return .success }
-        c.togglePlayPauseCommand.addTarget { [weak self] _ in _ = self?.command("toggle", nil); return .success }
-        c.nextTrackCommand.addTarget { [weak self] _ in _ = self?.command("next", nil); return .success }
-        c.previousTrackCommand.addTarget { [weak self] _ in _ = self?.command("prev", nil); return .success }
+        // (while a film's player is showing, the presses are the film's: PlayerScreen takes them)
+        c.playCommand.addTarget { [weak self] _ in if !PlayerScreen.showing { _ = self?.command("play", nil) }; return .success }
+        c.pauseCommand.addTarget { [weak self] _ in if !PlayerScreen.showing { _ = self?.command("pause", nil) }; return .success }
+        c.togglePlayPauseCommand.addTarget { [weak self] _ in if !PlayerScreen.showing { _ = self?.command("toggle", nil) }; return .success }
+        c.nextTrackCommand.addTarget { [weak self] _ in if !PlayerScreen.showing { _ = self?.command("next", nil) }; return .success }
+        c.previousTrackCommand.addTarget { [weak self] _ in if !PlayerScreen.showing { _ = self?.command("prev", nil) }; return .success }
         c.changePlaybackPositionCommand.addTarget { [weak self] e in
+            guard !PlayerScreen.showing else { return .success }
             guard let e = e as? MPChangePlaybackPositionCommandEvent else { return .commandFailed }
             _ = self?.command("seek", NSNumber(value: e.positionTime))
             return .success

@@ -85,6 +85,10 @@ final class VideoPlayback: NSObject {
         controller.onSkip = { [weak self] s in self?.skip(s) }
         controller.onSeek = { [weak self] f in self?.seek(to: f) }
         controller.onNext = { [weak self] in self?.next() }
+        controller.onResync = { [weak self] in
+            guard let p = self?.player, p.currentItem != nil else { return }
+            p.seek(to: p.currentTime(), toleranceBefore: .zero, toleranceAfter: .zero)
+        }
         controller.menuProvider = { [weak self] in self?.tracksMenu() }
         timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 5, preferredTimescale: 1), queue: .main) { [weak self] _ in
             self?.reportProgress(done: false)
