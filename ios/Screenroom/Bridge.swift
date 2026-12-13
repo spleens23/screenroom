@@ -143,7 +143,8 @@ final class Bridge: NSObject, WKScriptMessageHandler {
         case "musicPlay":
             guard let o: [String: Any] = arg(a, 0), let tracks = o["tracks"] as? [[String: Any]] else { throw ScreenroomError("Nothing to play.") }
             MusicPlayer.shared.bridge = self
-            MusicPlayer.shared.play(tracks: tracks, start: (o["start"] as? NSNumber)?.intValue ?? 0, context: o["context"])
+            MusicPlayer.shared.play(tracks: tracks, start: (o["start"] as? NSNumber)?.intValue ?? 0, context: o["context"],
+                                     shuffle: o["shuffle"] as? Bool, order: o["order"] as? [[String: Any]])
             return ["ok": true]
         case "musicCmd":
             MusicPlayer.shared.bridge = self

@@ -964,12 +964,16 @@
       return ok({ playlist: pl, state: parlorState() });
     },
     playlistDelete: async (id) => { const p = pOf(prof().id); p.playlists = p.playlists.filter((x) => x.id !== id); savePar(); return ok({ state: parlorState() }); },
-    musicPlay: async ({ trackIds, start, context } = {}) => {
+    musicPlay: async ({ trackIds, start, context, shuffle, order } = {}) => {
       await boot();
       const okIds = visibleTrackIds();
       const list = (trackIds || []).filter((id) => okIds.has(id)).map(trackFor).filter(Boolean);
       if (!list.length) return fail('Nothing to play.');
-      await native('musicPlay', { tracks: list, start: start || 0, context: context || null });
+      // shuffle: true (Shuffle) / false (Play) / left out (a song tapped: the player keeps its shuffle setting);
+      // order: the list's own order, for when shuffle is turned off again
+      const own = Array.isArray(order) ? order.filter((id) => okIds.has(id)).map(trackFor).filter(Boolean) : null;
+      await native('musicPlay', { tracks: list, start: start || 0, context: context || null,
+        shuffle: typeof shuffle === 'boolean' ? shuffle : null, order: own });
       return ok();
     },
     // Sonos: the rooms on the Wi-Fi, and playing on one (id) or back on this device ('')

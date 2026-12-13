@@ -129,11 +129,30 @@ final class MusicPlayer {
     private var current: [String: Any]? { index >= 0 && index < queue.count ? queue[index] : nil }
 
     // ---- commands -------------------------------------------------------------------------------------------
-    func play(tracks: [[String: Any]], start: Int, context: Any?) {
+    /// shuffle: true (the Shuffle button: tracks come already mixed, order is the list's own), false (Play: in
+    /// order), nil (a song tapped: shuffle stays as it was, so with it on the rest of the list comes mixed after it).
+    func play(tracks: [[String: Any]], start: Int, context: Any?, shuffle want: Bool? = nil, order: [[String: Any]]? = nil) {
         VideoPlayback.current?.stop()
         MPVPlayback.current?.stop()
-        queue = tracks
-        shuffle = false; unshuffled = nil
+        var start = start
+        switch want {
+        case .some(true):
+            queue = tracks
+            shuffle = true; unshuffled = (order?.isEmpty == false) ? order : tracks
+        case .some(false):
+            queue = tracks
+            shuffle = false; unshuffled = nil
+        case .none:
+            if shuffle, !tracks.isEmpty {
+                let s = max(0, min(start, tracks.count - 1))
+                var rest = tracks; let first = rest.remove(at: s)
+                queue = [first] + rest.shuffled(); start = 0
+                unshuffled = tracks
+            } else {
+                queue = tracks
+                shuffle = false; unshuffled = nil
+            }
+        }
         self.context = context
         if let l = link {
             // a new queue on the speaker
@@ -302,7 +321,7 @@ final class MusicPlayer {
         index = -1
         player.removeAllItems()
         queue = []
-        shuffle = false; unshuffled = nil
+        unshuffled = nil   // (shuffle itself stays as it was, for the next thing played)
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
         emit()
     }

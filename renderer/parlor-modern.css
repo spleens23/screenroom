@@ -194,8 +194,9 @@ body.parlor #modal:not([hidden]) .modal-card.pmodal tr.srow { animation: row-in 
   body.parlor .modal-card.pmodal.pulling { transition: none; }
 }
 /* pages fade up as you switch tabs; covers arrive in a quick ripple; the mini player rises into place */
-body.parlor .ppage { animation: fade-up .32s cubic-bezier(.2,.8,.2,1); }
-body.parlor .pgrid .pcard, body.parlor .strip .pcard { animation: fade-up .45s cubic-bezier(.2,.8,.2,1) both; }
+body.parlor .ppage.enter { animation: fade-in .25s ease-out; }
+@keyframes fade-in { from { opacity: 0; } }
+body.parlor .enter .pgrid .pcard, body.parlor .enter .strip .pcard { animation: fade-up .45s cubic-bezier(.2,.8,.2,1) both; }
 body.parlor .pgrid .pcard:nth-child(2), body.parlor .strip .pcard:nth-child(2) { animation-delay: .03s; }
 body.parlor .pgrid .pcard:nth-child(3), body.parlor .strip .pcard:nth-child(3) { animation-delay: .06s; }
 body.parlor .pgrid .pcard:nth-child(4), body.parlor .strip .pcard:nth-child(4) { animation-delay: .09s; }
@@ -802,6 +803,9 @@ html body.parlor.pdark .fr-card, html body.parlor.pdark .fr-show { background: #
 html body.pdark .ppage input.pname-input, html body.pdark .poverlay input.pname-input, html body.pdark .poverlay textarea.pname-input { background: #0f0d0b; color: #F2ECE4; border-color: #45403a; }
 html body.pdark .ppage input.pname-input::placeholder, html body.pdark .poverlay input.pname-input::placeholder, html body.pdark .poverlay textarea.pname-input::placeholder { color: #8f877d; -webkit-text-fill-color: #8f877d; }
 html body.pdark .accent-swatches .swatch { border-color: rgba(30,27,24,.9); box-shadow: 0 0 0 1px rgba(255,255,255,.2); }
+/* (the chosen colour's ring: light on the dark look, dark on the light one) */
+html body.pdark .accent-swatches .swatch.on { box-shadow: 0 0 0 3px #F2ECE4; }
+html body:not(.pdark) .accent-swatches .swatch.on { box-shadow: 0 0 0 3px #1e1a16; }
 html body.parlor .fr-setup .btn, html body.parlor .fr-addrow .btn { white-space: nowrap; flex: 0 0 auto; }
 html body.parlor .fr-addrow input { min-width: 0; text-transform: none !important; letter-spacing: 0 !important; }
 html body.parlor .fr-addrow input:not(:placeholder-shown) { text-transform: uppercase !important; letter-spacing: 1px !important; }

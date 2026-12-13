@@ -365,6 +365,14 @@ html:has(> body.mat.mlight:not(.parlor):not(.rw)) { background: #F7F1E8; }
 body.mat.mlight:not(.parlor):not(.rw) .m-hero::after { background: linear-gradient(to top, var(--m-panel), rgba(237,228,215,0) 62%); }
 @media (max-width: 1100px) { body.mat.mlight:not(.parlor):not(.rw) .hero::after { background: linear-gradient(to right, var(--m-panel) 0, var(--m-panel) 50%, rgba(237,228,215,.35) 100%); } }
 
+/* sheets and dialogs (licenses, About, questions …): dark lettering on the light card, not the dark look's white */
+body.mat .sheet-card, body.mat .dlg-card { color: var(--m-text); }
+body.mat.mlight:not(.parlor):not(.rw) .sheet-card h3 { color: var(--m-dim); }
+body.mat.mlight:not(.parlor):not(.rw) .am-hint, body.mat.mlight:not(.parlor):not(.rw) .drive-name small, body.mat.mlight:not(.parlor):not(.rw) .pin-msg { color: var(--m-muted); }
+body.mat.mlight:not(.parlor):not(.rw) .lic-row { background: rgba(31,23,17,.04); border-color: var(--m-line); }
+body.mat.mlight:not(.parlor):not(.rw) .lic-row:hover, body.mat.mlight:not(.parlor):not(.rw).navmode .lic-row:focus { background: rgba(31,23,17,.09); }
+body.mat.mlight:not(.parlor):not(.rw) .lic-text { background: rgba(31,23,17,.06); }
+
 /* (starting up: nothing drawn until the app has put its look on; see renderer/early.js) */
 body.booting #nav, body.booting #main, body.booting #npbar, body.booting #np-chip { visibility: hidden !important; }
 html:has(> body.booting) { background: #16110D; }

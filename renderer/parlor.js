@@ -136,12 +136,15 @@ window.createParlor = function createParlor(ctx) {
     return h('button', { class: 'ptile', 'data-key': a.key, title: `${a.title} — ${a.artist}`, onclick: () => openAlbum(a.key) },
       cover(a, 'tiny'), h('span', { class: 'ptile-t' }, a.title));
   }
-  function playlistCard(pl) {
+  function playlistMosaic(pl, extra = '') {
     const arts = [...new Set(pl.tracks.map((id) => (track(id) || {}).albumKey))].map(album).filter((a) => a && a.art).slice(0, 4);
-    const mosaic = h('div', { class: 'cover mosaic' + (arts.length >= 4 ? ' four' : '') },
+    return h('div', { class: 'cover mosaic' + (arts.length >= 4 ? ' four' : '') + (extra ? ' ' + extra : '') },
       ...(arts.length >= 4 ? arts : arts.slice(0, 1)).map((a) => h('img', { src: fileUrl(a.art), alt: '' })),
       arts.length ? null : h('div', { class: 'cover-blank list' }, h('span', {}, '≡')));
-    return h('button', { class: 'card pcard', 'data-key': 'pl:' + pl.id, title: pl.name, onclick: () => go('playlist:' + pl.id) },
+  }
+  function playlistCard(pl) {
+    const mosaic = playlistMosaic(pl);
+    return h('button', { class: 'card pcard', 'data-key': 'pl:' + pl.id, title: pl.name, onclick: () => openPlaylist(pl.id) },
       mosaic, h('div', { class: 'pcard-t' }, pl.kind === 'highlights' ? svg(ICON.heartOn, 'ico tiny hl-mark') : null, pl.name), h('div', { class: 'pcard-s' }, plural(pl.tracks.length, 'song')));
   }
   // ---- Highlights: the hearted songs, kept as a playlist of their own (made the first time a heart is pressed) ----
@@ -174,7 +177,8 @@ window.createParlor = function createParlor(ctx) {
       b.replaceChildren(svg(now ? ICON.heartOn : ICON.heart, 'ico tiny'));
       if (b.dataset.label) b.append(now ? 'Loved' : 'Love');
     });
-    if (view === 'playlist:' + (highlights() || {}).id || view === 'playlists' || view === 'home') render();
+    if (view === 'playlists' || view === 'home') render();
+    if (openPl && openPl === (highlights() || {}).id) drawPlaylist();
   }
   /** The heart button for a song (or an album, with label) */
   function heartBtn(ids, what, label) {
@@ -194,7 +198,15 @@ window.createParlor = function createParlor(ctx) {
   const spatialIds = () => P.albums.flatMap((a) => (a.spatial || a.tracks).filter((id) => isSpatial(track(id))));
   const row = (title, cards) => (cards.length ? h('section', { class: 'row' }, h('h2', {}, title), h('div', { class: 'strip' }, cards)) : null);
   const grid = (cards) => h('div', { class: 'grid pgrid' }, cards);
-  const page = (title, ...kids) => main.replaceChildren(h('div', { class: 'ppage' }, title ? h('h1', { class: 'page-title' }, title) : null, ...kids));
+  // (the page fades in when you go to it; drawn again where it is (new songs found, a playlist changed …) it just
+  // changes, without fading or moving: that redraw made the page jump up and down)
+  let shownView = null;
+  const page = (title, ...kids) => {
+    const fresh = shownView !== view; shownView = view;
+    const y = window.scrollY;
+    main.replaceChildren(h('div', { class: 'ppage' + (fresh ? ' enter' : '') }, title ? h('h1', { class: 'page-title' }, title) : null, ...kids));
+    if (!fresh && y && Math.abs(window.scrollY - y) > 1) window.scrollTo(0, y);
+  };
 
   function renderEmpty() {
     page(null, h('div', { class: 'pempty' },
@@ -250,8 +262,8 @@ window.createParlor = function createParlor(ctx) {
     const list = P.albums.filter((a) => a.artist === name).sort((a, b) => (a.year || 0) - (b.year || 0));
     const ids = list.flatMap((a) => a.tracks);
     page(name, h('div', { class: 'btns pbtns' },
-      h('button', { class: 'btn primary', onclick: () => playIds(ids, 0, { kind: 'artist', name }) }, svg(ICON.play), 'Play'),
-      h('button', { class: 'btn secondary', onclick: () => playIds(shuffle(ids), 0, { kind: 'artist', name }) }, svg(ICON.shuffle), 'Shuffle')),
+      h('button', { class: 'btn primary', onclick: () => playIds(ids, 0, { kind: 'artist', name }, { shuffle: false }) }, svg(ICON.play), 'Play'),
+      h('button', { class: 'btn secondary', onclick: () => shufflePlay(ids, { kind: 'artist', name }) }, svg(ICON.shuffle), 'Shuffle')),
     grid(list.map(albumCard)));
   }
 
@@ -279,8 +291,8 @@ window.createParlor = function createParlor(ctx) {
     const ctxs = { kind: 'songs', name: 'Songs' };
     page('Songs',
       ids.length ? h('div', { class: 'btns pbtns' },
-        h('button', { class: 'btn primary', onclick: () => playIds(ids, 0, ctxs) }, svg(ICON.play), 'Play'),
-        h('button', { class: 'btn secondary', onclick: () => playIds(shuffle(ids), 0, ctxs) }, svg(ICON.shuffle), 'Shuffle')) : null,
+        h('button', { class: 'btn primary', onclick: () => playIds(ids, 0, ctxs, { shuffle: false }) }, svg(ICON.play), 'Play'),
+        h('button', { class: 'btn secondary', onclick: () => shufflePlay(ids, ctxs) }, svg(ICON.shuffle), 'Shuffle')) : null,
       songTable(ids, { context: ctxs }));
   }
   // Spatial Audio: just the Dolby Atmos (and other surround) songs, and the albums they're on
@@ -296,8 +308,8 @@ window.createParlor = function createParlor(ctx) {
     page('Spatial Audio',
       h('div', { class: 'pstats' }, `${plural(ids.length, 'song')}${atmos && atmos < ids.length ? ` (${atmos} in Dolby Atmos)` : atmos ? ' in Dolby Atmos' : ''} · ${longDur(dur)}`),
       h('div', { class: 'btns pbtns' },
-        h('button', { class: 'btn primary', onclick: () => playIds(ids, 0, ctxs) }, svg(ICON.play), 'Play'),
-        h('button', { class: 'btn secondary', onclick: () => playIds(shuffle(ids), 0, ctxs) }, svg(ICON.shuffle), 'Shuffle')),
+        h('button', { class: 'btn primary', onclick: () => playIds(ids, 0, ctxs, { shuffle: false }) }, svg(ICON.play), 'Play'),
+        h('button', { class: 'btn secondary', onclick: () => shufflePlay(ids, ctxs) }, svg(ICON.shuffle), 'Shuffle')),
       h('div', { class: 'rows' }, row('Albums', albums.map(albumCard)),
         h('section', { class: 'row' }, h('h2', {}, 'Songs'), songTable(ids, { context: ctxs })), ));
   }
@@ -390,8 +402,8 @@ window.createParlor = function createParlor(ctx) {
     page(m.name,
       h('div', { class: 'pstats' }, `${m.blurb} · ${plural(m.ids.length, 'song')} · ${longDur(dur)} · a new one tomorrow`),
       h('div', { class: 'btns pbtns' },
-        h('button', { class: 'btn primary', onclick: () => playIds(m.ids, 0, ctxm) }, svg(ICON.play), 'Play'),
-        h('button', { class: 'btn secondary', onclick: () => playIds(shuffle(m.ids), 0, ctxm) }, svg(ICON.shuffle), 'Shuffle'),
+        h('button', { class: 'btn primary', onclick: () => playIds(m.ids, 0, ctxm, { shuffle: false }) }, svg(ICON.play), 'Play'),
+        h('button', { class: 'btn secondary', onclick: () => shufflePlay(m.ids, ctxm) }, svg(ICON.shuffle), 'Shuffle'),
         h('button', { class: 'btn secondary', onclick: () => nameDialog('Keep as a Playlist', `${m.name} (${new Date().toLocaleDateString(undefined, { month: 'short', day: 'numeric' })})`, 'Keep', async (name) => {
           const r = await api.playlistCreate(name, m.ids);
           if (!r.ok) { ctx.flash(r.error); return; }
@@ -699,8 +711,8 @@ window.createParlor = function createParlor(ctx) {
     page(pl.name,
       h('div', { class: 'pstats' }, `${plural(pl.tracks.length, 'song')} · ${longDur(dur)}`),
       h('div', { class: 'btns pbtns' },
-        pl.tracks.length ? h('button', { class: 'btn primary', onclick: () => playIds(pl.tracks, 0, ctxp) }, svg(ICON.play), 'Play') : null,
-        pl.tracks.length ? h('button', { class: 'btn secondary', onclick: () => playIds(shuffle(pl.tracks), 0, ctxp) }, svg(ICON.shuffle), 'Shuffle') : null,
+        pl.tracks.length ? h('button', { class: 'btn primary', onclick: () => playIds(pl.tracks, 0, ctxp, { shuffle: false }) }, svg(ICON.play), 'Play') : null,
+        pl.tracks.length ? h('button', { class: 'btn secondary', onclick: () => shufflePlay(pl.tracks, ctxp) }, svg(ICON.shuffle), 'Shuffle') : null,
         pl.kind === 'highlights' ? null : h('button', { class: 'btn secondary', onclick: () => renamePlaylist(pl) }, 'Rename'),
         pl.kind === 'highlights' ? null : h('button', { class: 'btn secondary danger', onclick: async () => {
           if (!(await ctx.confirm(`Delete the playlist “${pl.name}”?`, 'The songs stay in your library.', 'Delete', 'Cancel', true))) return;
@@ -739,13 +751,19 @@ window.createParlor = function createParlor(ctx) {
     if (view === 'songs') return renderSongs();
     if (view === 'spatial') return renderSpatial();
     if (view === 'playlists') return renderPlaylists();
-    if (view.startsWith('playlist:')) return renderPlaylist(view.slice(9));
+    if (view.startsWith('playlist:')) { const id = view.slice(9); view = 'playlists'; renderPlaylists(); return openPlaylist(id); }
     if (view.startsWith('mix:')) return renderMix(view.slice(4));
     if (view === 'profile') return renderProfile();
     renderHome();
   }
   const history = [];
-  function go(v) { if (v !== view) history.push(view); view = v; ctx.clearQuery(); render(); window.scrollTo(0, 0); const f = main.querySelector('.btn, .card, .srow'); f && ctx.focusEl(f); }
+  function go(v) {
+    if (v !== view) history.push(view);
+    view = v; ctx.clearQuery(); render(); window.scrollTo(0, 0);
+    // (the remote or a keyboard lands on the page's first button; a finger doesn't, so the page stays at its top:
+    // focusing it scrolled the page a little, hiding the title under the bar)
+    if (document.body.classList.contains('navmode')) { const f = main.querySelector('.btn, .card, .srow'); f && ctx.focusEl(f); }
+  }
 
   // Add songs to the queue (next, or at the end) and say so; they show under "Playing Next" in the Queue.
   async function queueUp(ids, next, name) {
@@ -756,7 +774,7 @@ window.createParlor = function createParlor(ctx) {
   // ---- album page (in the shared modal) --------------------------------------------------------------
   let openKey = null;
   function openAlbum(key) {
-    openKey = key; drawAlbum(); ctx.showModal();
+    openPl = null; openKey = key; drawAlbum(); ctx.showModal();
     const b = $('#modal .btn.primary'); b && b.focus({ preventScroll: true });
   }
 
@@ -777,8 +795,8 @@ window.createParlor = function createParlor(ctx) {
             ids.some((id) => (P.tracks[id] || {}).atmos) ? 'Dolby Atmos' : ids.some((id) => (P.tracks[id] || {}).channels > 2) ? 'Surround' : ''].filter(Boolean).join(' · ')),
           versionPicker(a),
           h('div', { class: 'btns' },
-            h('button', { class: 'btn primary', onclick: () => playIds(ids, 0, ctxa) }, svg(ICON.play), 'Play'),
-            h('button', { class: 'btn secondary', onclick: () => playIds(shuffle(ids), 0, ctxa) }, svg(ICON.shuffle), 'Shuffle'),
+            h('button', { class: 'btn primary', onclick: () => playIds(ids, 0, ctxa, { shuffle: false }) }, svg(ICON.play), 'Play'),
+            h('button', { class: 'btn secondary', onclick: () => shufflePlay(ids, ctxa) }, svg(ICON.shuffle), 'Shuffle'),
             h('button', { class: 'btn secondary', onclick: () => pickPlaylist(ids) }, '+ Playlist'),
             heartBtn(ids, `“${a.title}”`, true),
             api.parlorPin ? h('button', { class: 'btn secondary pin-btn' + (isPinned(a) ? ' on' : ''), 'aria-pressed': String(isPinned(a)), onclick: () => togglePin(a) },
@@ -808,6 +826,39 @@ window.createParlor = function createParlor(ctx) {
               heartBtn([t.id], t.title),
               h('button', { class: 'rowbtn', title: 'Add to a playlist', onclick: () => pickPlaylist([t.id]) }, '+')))];
         }).flat())));
+    $('#modal-body').replaceChildren(body);
+    $('#modal .modal-card').classList.add('pmodal');
+    if (focusSel) { const f = $('#modal-body').querySelector(focusSel); f && f.focus(); }
+  }
+
+  // ---- playlist page: in the same sheet as an album (swipe it down, or Back, to close) -------------------------
+  let openPl = null;
+  function openPlaylist(id) {
+    openKey = null; openPl = id; drawPlaylist(); ctx.showModal();
+    const b = $('#modal .btn.primary'); b && b.focus({ preventScroll: true });
+  }
+  function drawPlaylist(focusSel) {
+    const pl = P.playlists.find((x) => x.id === openPl);
+    if (!pl) { openPl = null; return ctx.closeModal(); }
+    const dur = pl.tracks.reduce((t, id) => t + ((track(id) || {}).duration || 0), 0);
+    const ctxp = { kind: 'playlist', id: pl.id, name: pl.name };
+    const body = h('div', { class: 'palbum pplaylist' },
+      h('div', { class: 'palbum-head' },
+        playlistMosaic(pl, 'big'),
+        h('div', { class: 'palbum-info' },
+          h('h1', {}, pl.kind === 'highlights' ? svg(ICON.heartOn, 'ico tiny hl-mark') : null, pl.name),
+          h('div', { class: 'pmeta' }, ['Playlist', plural(pl.tracks.length, 'song'), pl.tracks.length ? longDur(dur) : ''].filter(Boolean).join(' · ')),
+          h('div', { class: 'btns' },
+            pl.tracks.length ? h('button', { class: 'btn primary', onclick: () => playIds(pl.tracks, 0, ctxp, { shuffle: false }) }, svg(ICON.play), 'Play') : null,
+            pl.tracks.length ? h('button', { class: 'btn secondary', onclick: () => shufflePlay(pl.tracks, ctxp) }, svg(ICON.shuffle), 'Shuffle') : null,
+            pl.kind === 'highlights' ? null : h('button', { class: 'btn secondary', onclick: () => renamePlaylist(pl) }, 'Rename'),
+            pl.kind === 'highlights' ? null : h('button', { class: 'btn secondary danger', onclick: async () => {
+              if (!(await ctx.confirm(`Delete the playlist “${pl.name}”?`, 'The songs stay in your library.', 'Delete', 'Cancel', true))) return;
+              const r = await api.playlistDelete(pl.id); P = r.state; openPl = null; ctx.closeModal(); render();
+            } }, 'Delete')))),
+      pl.tracks.length ? songTable(pl.tracks, { context: ctxp, numbered: true, removable: async (i) => {
+        const r = await api.playlistUpdate(pl.id, { removeAt: i }); P = r.state; drawPlaylist(); if (view === 'playlists' || view === 'home') render();
+      } }) : h('p', { class: 'pnote' }, pl.kind === 'highlights' ? 'Press the heart on any song or album and it lands here.' : 'Empty for now. Add songs with + on any album or song.'));
     $('#modal-body').replaceChildren(body);
     $('#modal .modal-card').classList.add('pmodal');
     if (focusSel) { const f = $('#modal-body').querySelector(focusSel); f && f.focus(); }
@@ -908,12 +959,12 @@ window.createParlor = function createParlor(ctx) {
       const a = album(key);
       const mix = key.startsWith('mix:') && dailyMixes().find((m) => 'mix:' + m.id === key);
       const pl = key.startsWith('pl:') && P.playlists.find((p) => 'pl:' + p.id === key);
-      const list = (name, ids, c, open) => [['Open', open], ['Play', () => playIds(ids, 0, c)], ['Shuffle', () => playIds(shuffle(ids), 0, c)],
+      const list = (name, ids, c, open) => [['Open', open], ['Play', () => playIds(ids, 0, c, { shuffle: false })], ['Shuffle', () => shufflePlay(ids, c)],
         ['Play Next', () => queueUp(ids, true, name)], ['Add to Queue', () => queueUp(ids, false, name)]];
       if (a) items = [...list(`“${a.title}”`, a.tracks, { kind: 'album', id: a.key, name: a.title }, () => openAlbum(a.key)),
         ['Add to a Playlist…', () => pickPlaylist(a.tracks)], [isPinned(a) ? 'Unpin from Home' : 'Pin to Home', () => togglePin(a)], ['Go to Artist', () => go('artist:' + a.artist)]];
       else if (mix) items = [...list(mix.name, mix.ids, { kind: 'mix', id: mix.id, name: mix.name }, () => go(key))];
-      else if (pl && pl.tracks.length) items = [...list(`“${pl.name}”`, pl.tracks, { kind: 'playlist', id: pl.id, name: pl.name }, () => go('playlist:' + pl.id))];
+      else if (pl && pl.tracks.length) items = [...list(`“${pl.name}”`, pl.tracks, { kind: 'playlist', id: pl.id, name: pl.name }, () => openPlaylist(pl.id))];
     }
     items = items.filter(Boolean);
     if (!items.length) return false;
@@ -940,7 +991,7 @@ window.createParlor = function createParlor(ctx) {
         h('button', { class: 'btn secondary', onclick: () => newPlaylist(trackIds) }, '+ New Playlist…'),
         ...P.playlists.map((pl) => h('button', { class: 'btn secondary', onclick: async () => {
           const r = await api.playlistUpdate(pl.id, { add: trackIds }); P = r.state; closeOverlay(); ctx.flash(`Added to ${pl.name}`);
-          if (view === 'playlist:' + pl.id) render();
+          if (openPl === pl.id) drawPlaylist(); if (view === 'playlists' || view === 'home') render();
         } }, pl.name, h('small', {}, `  ${plural(pl.tracks.length, 'song')}`)))),
       h('div', { class: 'btns' }, h('button', { class: 'btn secondary', onclick: closeOverlay }, 'Cancel')));
   }
@@ -957,11 +1008,11 @@ window.createParlor = function createParlor(ctx) {
       const r = await api.playlistCreate(name, trackIds);
       if (!r.ok) { ctx.flash(r.error); return; }
       P = r.state; closeOverlay(); ctx.flash(trackIds.length ? `Added to ${name}` : `Made ${name}`);
-      if (!trackIds.length) go('playlist:' + r.playlist.id); else if (view === 'playlists' || view === 'home') render();
+      if (view === 'playlists' || view === 'home') render(); if (!trackIds.length) openPlaylist(r.playlist.id);
     });
   }
   function renamePlaylist(pl) {
-    nameDialog('Rename Playlist', pl.name, 'Save', async (name) => { const r = await api.playlistUpdate(pl.id, { name }); P = r.state; closeOverlay(); render(); });
+    nameDialog('Rename Playlist', pl.name, 'Save', async (name) => { const r = await api.playlistUpdate(pl.id, { name }); P = r.state; closeOverlay(); if (openPl === pl.id) drawPlaylist(); render(); });
   }
 
   // ---- album covers ------------------------------------------------------------------------------------
@@ -1023,13 +1074,19 @@ window.createParlor = function createParlor(ctx) {
   // the phone's clock and battery: white over Now Playing (dark), dark over the light pages
   const statusBar = () => { if (api.setStatusBar) api.setStatusBar(fullOpen || (ctx.isDark && ctx.isDark()) ? 'light' : 'dark'); };
   let openOnPlay = null; // the song whose Now Playing opens as soon as it starts
-  async function playIds(ids, start, context) {
+  // Shuffle: a random order now, and shuffle stays on (Now Playing's button lights up, turning it off goes back
+  // to the list's own order). Play: in order, shuffle off. Tapping a song keeps whichever is on.
+  function shufflePlay(ids, context) {
+    const mixed = shuffle(ids);
+    return playIds(mixed, 0, context, { shuffle: true, order: ids });
+  }
+  async function playIds(ids, start, context, how = {}) {
     // a double-click on a song is one request, not two
     const key = `${ids[start]}|${ids.length}`;
     if (key === lastPlay.key && Date.now() - lastPlay.at < 700) return;
     lastPlay = { key, at: Date.now() };
     openOnPlay = ids[start]; // (Now Playing opens as soon as it starts: no backing out and picking it again)
-    const r = await api.musicPlay({ trackIds: ids, start, context });
+    const r = await api.musicPlay({ trackIds: ids, start, context, shuffle: how.shuffle, order: how.order });
     if (!r.ok) { openOnPlay = null; ctx.flash(r.error || 'Could not play that'); }
   }
 
@@ -1638,7 +1695,7 @@ window.createParlor = function createParlor(ctx) {
       return null;
     },
     onModalClosed() {
-      const k = openKey; openKey = null;
+      const k = openKey || (openPl && 'pl:' + openPl); openKey = null; openPl = null;
       const c = $('#modal .modal-card'); c && c.classList.remove('pmodal');
       const el = k && main.querySelector(`.card[data-key="${CSS.escape(k)}"]`); if (el) el.focus({ preventScroll: true });
     },
