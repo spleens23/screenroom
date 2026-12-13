@@ -102,6 +102,7 @@ func makeDevice(_ id: String, _ player: FakePlayer) -> Device {
         // (only what JSON can carry: the real link sends it as JSON too)
         guard let data = try? JSONSerialization.data(withJSONObject: message) else { fatalError("not JSON: \(message)") }
         let targets = to.map { [$0] } ?? devices.keys.filter { $0 != id && linked(id, $0) }
+        if simTime < 3.2 { print(String(format: "%7.3f  %@ sends %@ to %@ → %@ (reliable %@)", simTime, id, String(describing: message["t"] ?? "?"), to ?? "everyone", targets.joined(separator: ","), String(reliable))) }
         for t in targets where linked(id, t) {
             sent += 1
             if !reliable && rng.next() < 0.05 { lost += 1; continue }
