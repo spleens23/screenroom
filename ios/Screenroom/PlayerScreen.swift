@@ -89,6 +89,7 @@ final class PlayerScreen: UIViewController {
         super.viewDidLayoutSubviews()
         // The picture stays clear of the notch, the Dynamic Island and the rounded corners unless you pinch to fill.
         videoView.frame = fill ? view.bounds : view.bounds.inset(by: view.safeAreaInsets)
+        fitTogetherButton()
         onLayout?()
     }
 
@@ -240,8 +241,7 @@ final class PlayerScreen: UIViewController {
         tracksButton.menu = UIMenu(children: [UIDeferredMenuElement.uncached { [weak self] done in
             done(self?.menuProvider?()?.children ?? [])
         }])
-        // (a phone has less room across: just the picture there)
-        stylePill(togetherButton, title: phone ? "" : "Watch together", symbol: "person.2.fill")
+        fitTogetherButton()
         togetherButton.accessibilityLabel = "Watch together"
         togetherButton.addAction(UIAction { [weak self] _ in self?.onTogether?(); self?.poke() }, for: .touchUpInside)
         stylePill(nextButton, title: "Next episode")
@@ -325,6 +325,16 @@ final class PlayerScreen: UIViewController {
         NSLayoutConstraint.activate([b.widthAnchor.constraint(equalToConstant: size), b.heightAnchor.constraint(equalToConstant: size)])
     }
 
+    /// The Watch together button says so in words only where there's room across (an iPad held sideways); a phone,
+    /// or an iPad held upright, shows just its picture, so the other buttons keep their words on one line.
+    private var togetherWords: Bool?
+    private func fitTogetherButton() {
+        let words = !phone && view.bounds.width >= 1100
+        guard words != togetherWords else { return }
+        togetherWords = words
+        stylePill(togetherButton, title: words ? "Watch together" : "", symbol: "person.2.fill")
+    }
+
     private func stylePill(_ b: UIButton, title: String, symbol: String? = nil) {
         var c = UIButton.Configuration.plain()
         var t = AttributedString(title); t.font = .systemFont(ofSize: 14, weight: .medium)
@@ -339,7 +349,9 @@ final class PlayerScreen: UIViewController {
         c.background.strokeWidth = 1.2
         c.background.cornerRadius = 18
         c.contentInsets = NSDirectionalEdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16)
+        c.titleLineBreakMode = .byTruncatingTail // (never broken over several lines)
         b.configuration = c
+        b.setContentCompressionResistancePriority(.required, for: .horizontal)
     }
 
     func setTitle(_ title: String, subtitle: String) {
