@@ -102,7 +102,6 @@ func makeDevice(_ id: String, _ player: FakePlayer) -> Device {
         // (only what JSON can carry: the real link sends it as JSON too)
         guard let data = try? JSONSerialization.data(withJSONObject: message) else { fatalError("not JSON: \(message)") }
         let targets = to.map { [$0] } ?? devices.keys.filter { $0 != id && linked(id, $0) }
-        if simTime < 3.2 { print(String(format: "%7.3f  %@ sends %@ to %@ → %@ (reliable %@)", simTime, id, String(describing: message["t"] ?? "?"), to ?? "everyone", targets.joined(separator: ","), String(reliable))) }
         for t in targets where linked(id, t) {
             sent += 1
             if !reliable && rng.next() < 0.05 { lost += 1; continue }
@@ -195,21 +194,21 @@ while simTime < end {
         quietUntil = simTime + 6
     }
     // deliver what has arrived (and only between devices still linked)
-    var keep: [Message] = []
-    for m in inFlight {
-        if m.at <= simTime {
+    // (taken out of the queue first: answers sent while these are handled join the queue)
+    let due = inFlight.filter { $0.at <= simTime }
+    if !due.isEmpty {
+        inFlight.removeAll { $0.at <= simTime }
+        for m in due.sorted(by: { $0.at < $1.at }) {
             guard linked(m.from, m.to), let dict = try? JSONSerialization.jsonObject(with: m.data) as? [String: Any] else { continue }
-            if simTime < 8 { print(String(format: "%7.3f  %@ → %@  %@", simTime, m.from, m.to, String(describing: dict["t"] ?? "?"))) }
             devices[m.to]?.engine.receive(dict, from: m.from)
-        } else { keep.append(m) }
+        }
     }
-    inFlight = keep
     for d in devices.values where simTime >= d.nextTick {
         d.engine.tick()
         d.nextTick = simTime + d.engine.params.tick
     }
     if let (i, _) = checks.enumerated().first(where: { $0.element.0 <= simTime }) { checks[i].1(); checks.remove(at: i) }
-    if [3.0, 6.0, 10.0, 20.0, 60.0].contains(where: { abs($0 - simTime) < dt / 2 }) {
+    if [10.0, 60.0].contains(where: { abs($0 - simTime) < dt / 2 }) {
         for f in followers {
             print(String(format: "%7.2f  %@: %@ offset=%@ pos=%.3f playing=%@ rate=%.4f host=%.3f", simTime, f.id, String(describing: f.engine.status),
                          String(describing: f.engine.clockOffset), f.player.pos, String(f.player.playing), f.player.rate, host.player.pos))
