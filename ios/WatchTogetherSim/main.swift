@@ -198,6 +198,7 @@ while simTime < end {
     for m in inFlight {
         if m.at <= simTime {
             guard linked(m.from, m.to), let dict = try? JSONSerialization.jsonObject(with: m.data) as? [String: Any] else { continue }
+            if simTime < 8 { print(String(format: "%7.3f  %@ → %@  %@", simTime, m.from, m.to, String(describing: dict["t"] ?? "?"))) }
             devices[m.to]?.engine.receive(dict, from: m.from)
         } else { keep.append(m) }
     }
@@ -207,6 +208,12 @@ while simTime < end {
         d.nextTick = simTime + d.engine.params.tick
     }
     if let (i, _) = checks.enumerated().first(where: { $0.element.0 <= simTime }) { checks[i].1(); checks.remove(at: i) }
+    if [3.0, 6.0, 10.0, 20.0, 60.0].contains(where: { abs($0 - simTime) < dt / 2 }) {
+        for f in followers {
+            print(String(format: "%7.2f  %@: %@ offset=%@ pos=%.3f playing=%@ rate=%.4f host=%.3f", simTime, f.id, String(describing: f.engine.status),
+                         String(describing: f.engine.clockOffset), f.player.pos, String(f.player.playing), f.player.rate, host.player.pos))
+        }
+    }
     // in step while everyone plays the same film, after the first seconds and away from the moments things change
     if simTime > quietUntil, simTime < 1800, host.player.wtAdvancing,
        followers.allSatisfy({ $0.player.wtAdvancing && $0.player.index == host.player.index && linked($0.id, "host") }) {
