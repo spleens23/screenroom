@@ -53,6 +53,14 @@
 			</array>
 		</dict>
 	</array>
+	<!-- Watch together: finds nearby iPhones and iPads (peer-to-peer Wi-Fi and Bluetooth, no network needed) -->
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Screenroom looks for iPhones and iPads near you so you can watch a film together, in step, each with your own headphones. It works without Wi-Fi or the internet.</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_sr-watch._tcp</string>
+		<string>_sr-watch._udp</string>
+	</array>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>UILaunchScreen</key>

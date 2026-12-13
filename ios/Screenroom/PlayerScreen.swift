@@ -13,6 +13,8 @@ final class PlayerScreen: UIViewController {
     var onSeek: ((Float) -> Void)?
     var onNext: (() -> Void)?
     var menuProvider: (() -> UIMenu?)?
+    /// The Watch together button (opens its sheet).
+    var onTogether: (() -> Void)?
     /// Called when the screen changes size (the mpv picture layer follows it).
     var onLayout: (() -> Void)?
     /// iPad: pinch out to fill the screen edge to edge (cropping the picture), pinch in to fit it again.
@@ -127,6 +129,9 @@ final class PlayerScreen: UIViewController {
     private let titleLabel = UILabel()
     private let subLabel = UILabel()
     private let soundBadge = BadgeLabel()
+    /// Watching together: who with, and whether this device is in step
+    private let togetherBadge = BadgeLabel()
+    private let togetherButton = UIButton(type: .system)
     private let elapsed = UILabel()
     private let remaining = UILabel()
     private let slider = UISlider()
@@ -235,6 +240,10 @@ final class PlayerScreen: UIViewController {
         tracksButton.menu = UIMenu(children: [UIDeferredMenuElement.uncached { [weak self] done in
             done(self?.menuProvider?()?.children ?? [])
         }])
+        // (a phone has less room across: just the picture there)
+        stylePill(togetherButton, title: phone ? "" : "Watch together", symbol: "person.2.fill")
+        togetherButton.accessibilityLabel = "Watch together"
+        togetherButton.addAction(UIAction { [weak self] _ in self?.onTogether?(); self?.poke() }, for: .touchUpInside)
         stylePill(nextButton, title: "Next episode")
         nextButton.addAction(UIAction { [weak self] _ in self?.onNext?() }, for: .touchUpInside)
 
@@ -242,14 +251,22 @@ final class PlayerScreen: UIViewController {
         soundBadge.layer.cornerRadius = 9
         soundBadge.layer.masksToBounds = true
         soundBadge.isHidden = true
-        let titles = UIStackView(arrangedSubviews: [titleLabel, subLabel, soundBadge])
+        togetherBadge.font = .systemFont(ofSize: 12, weight: .semibold)
+        togetherBadge.layer.cornerRadius = 9
+        togetherBadge.layer.masksToBounds = true
+        togetherBadge.lineBreakMode = .byTruncatingTail // (the whole story is in the Watch together sheet)
+        togetherBadge.isHidden = true
+        togetherBadge.setContentCompressionResistancePriority(.defaultLow, for: .horizontal) // (it's the one that gives way)
+        let badges = UIStackView(arrangedSubviews: [soundBadge, togetherBadge])
+        badges.spacing = 8; badges.alignment = .center
+        let titles = UIStackView(arrangedSubviews: [titleLabel, subLabel, badges])
         titles.axis = .vertical; titles.spacing = 2; titles.alignment = .leading
         titles.setCustomSpacing(8, after: subLabel)
         let bar = UIStackView(arrangedSubviews: [elapsed, slider, remaining])
         bar.spacing = 12; bar.alignment = .center
         let transport = UIStackView(arrangedSubviews: [back, playButton, fwd])
         transport.spacing = 22; transport.alignment = .center
-        let right = UIStackView(arrangedSubviews: [nextButton, tracksButton])
+        let right = UIStackView(arrangedSubviews: [togetherButton, nextButton, tracksButton])
         right.spacing = 10; right.alignment = .center
 
         for v in [close, panel] as [UIView] { v.translatesAutoresizingMaskIntoConstraints = false; overlay.addSubview(v) }
@@ -308,10 +325,14 @@ final class PlayerScreen: UIViewController {
         NSLayoutConstraint.activate([b.widthAnchor.constraint(equalToConstant: size), b.heightAnchor.constraint(equalToConstant: size)])
     }
 
-    private func stylePill(_ b: UIButton, title: String) {
+    private func stylePill(_ b: UIButton, title: String, symbol: String? = nil) {
         var c = UIButton.Configuration.plain()
         var t = AttributedString(title); t.font = .systemFont(ofSize: 14, weight: .medium)
         c.attributedTitle = t
+        if let symbol {
+            c.image = UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 12, weight: .semibold))
+            c.imagePadding = title.isEmpty ? 0 : 7
+        }
         c.baseForegroundColor = cream
         c.background.backgroundColor = .clear
         c.background.strokeColor = edge
@@ -328,6 +349,16 @@ final class PlayerScreen: UIViewController {
     }
 
     func setHasNext(_ has: Bool) { nextButton.isHidden = !has }
+
+    /// Watching together: a line under the title (lit while it's working; grey while waiting or for a problem).
+    func setTogether(_ text: String?, lit: Bool) {
+        togetherBadge.text = text
+        togetherBadge.isHidden = text == nil
+        togetherBadge.textColor = lit ? ink : cream
+        togetherBadge.backgroundColor = lit ? amber : edge.withAlphaComponent(0.9)
+        togetherBadge.accessibilityLabel = text
+        togetherBadge.accessibilityIdentifier = "together-badge"
+    }
 
     /// The AirPlay button (films Apple's engine plays; the others can only be mirrored).
     func setAirPlayAvailable(_ on: Bool) { airplay.isHidden = !on }

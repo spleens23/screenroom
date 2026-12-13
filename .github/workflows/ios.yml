@@ -31,6 +31,13 @@ jobs:
           xcodebuild -version
       - name: Tools
         run: brew install xcodegen ffmpeg
+      - name: Watch together timing (simulated devices)
+        # the timing that keeps devices in step, run against a simulated host and followers (ios/WatchTogetherSim)
+        run: |
+          mkdir -p shots
+          set -o pipefail
+          swiftc -O ios/Screenroom/WatchTogetherCore.swift ios/WatchTogetherSim/main.swift -o "$RUNNER_TEMP/wtsim" 2>&1 | tee shots/watch-together-sim.txt
+          "$RUNNER_TEMP/wtsim" 2>&1 | tee -a shots/watch-together-sim.txt
       - name: mpv's engine (cached)
         uses: actions/cache@v4
         with:
@@ -272,6 +279,13 @@ jobs:
           [ -n "$X" ] || { echo "::error::No Xcode on this runner"; exit 1; }
           sudo xcode-select -s "$X/Contents/Developer"
           xcodebuild -version
+      - name: Watch together timing (simulated devices)
+        # the timing that keeps devices in step, run against a simulated host and followers (ios/WatchTogetherSim)
+        run: |
+          mkdir -p shots
+          set -o pipefail
+          swiftc -O ios/Screenroom/WatchTogetherCore.swift ios/WatchTogetherSim/main.swift -o "$RUNNER_TEMP/wtsim" 2>&1 | tee shots/watch-together-sim.txt
+          "$RUNNER_TEMP/wtsim" 2>&1 | tee -a shots/watch-together-sim.txt
       - name: Is the App Store Connect key set up?
         id: key
         run: |

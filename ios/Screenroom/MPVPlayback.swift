@@ -29,6 +29,13 @@ final class MPVPlayback: NSObject {
     private var pos = 0.0
     private var dur = 0.0
     private var paused = false
+    /// Watch together: this film's fingerprint (the same file on another device has the same one)
+    fileprivate var fingerprint: String?
+    /// Watch together: a file being opened, or a jump just asked for (mpv says it's seeking a moment later)
+    fileprivate var wtLoading = false
+    fileprivate var wtSeekAsked = 0.0
+    /// Watch together: mpv's pitch-keeping filter, put in once (left in, so speeding up and back doesn't restart the sound)
+    fileprivate var wtTempo = false
 
     init(queue: [[String: Any]], audioLang: String, subLang: String, audioTrack: Int?, bridge: Bridge) {
         self.queue = queue
@@ -98,6 +105,7 @@ final class MPVPlayback: NSObject {
         controller.onSeek = { [weak self] f in self?.seek(to: f) }
         controller.onNext = { [weak self] in self?.next() }
         controller.menuProvider = { [weak self] in self?.tracksMenu() }
+        WatchTogether.shared.attach(self, screen: controller)
         guard startEngine() else {
             bridge.emit("playback-error", ["title": item["title"] as? String ?? "", "code": "mpv", "details": "", "message": "The player couldn't start."])
             finished = true
@@ -219,6 +227,7 @@ final class MPVPlayback: NSObject {
         case MPV_EVENT_FILE_LOADED:
             DispatchQueue.main.async { [weak self] in
                 guard let self, !self.finished else { return }
+                self.wtLoading = false
                 self.controller.setPlaying(!self.paused)
                 self.updateNowPlaying()
                 self.readSound()
@@ -268,6 +277,12 @@ final class MPVPlayback: NSObject {
         index = i
         guard let path = item["path"] as? String else { return }
         pos = 0; dur = 0
+        wtLoading = true
+        fingerprint = nil
+        WatchTogether.fingerprint(path) { [weak self] fp in
+            guard let self, (self.item["path"] as? String) == path else { return }
+            self.fingerprint = fp
+        }
         var fileOpts: [String] = []
         let start = (item["start"] as? NSNumber)?.doubleValue ?? 0
         if start > 0 { fileOpts.append("start=\(String(format: "%.2f", start))") }
@@ -288,10 +303,13 @@ final class MPVPlayback: NSObject {
 
     // ---- controls --------------------------------------------------------------------------------------------
     private func togglePause() {
+        // watching together, following someone: they're asked to (everyone pauses or plays)
+        if WatchTogether.shared.forward("toggle", from: self) { controller.poke(); return }
         setFlag("pause", !paused)
     }
 
     private func skip(_ seconds: Int) {
+        if WatchTogether.shared.forward("skip", Double(seconds), from: self) { controller.poke(); return }
         command(["seek", String(seconds), "relative"])
         controller.poke()
     }
@@ -299,11 +317,13 @@ final class MPVPlayback: NSObject {
     private func seek(to fraction: Float) {
         let d = dur > 0 ? dur : listedDuration
         guard d > 0 else { return }
+        if WatchTogether.shared.forward("seek", d * Double(max(0, min(1, fraction))), from: self) { return }
         command(["seek", String(format: "%.2f", d * Double(max(0, min(1, fraction)))), "absolute"])
     }
 
     private func next() {
         guard index + 1 < queue.count else { return }
+        if WatchTogether.shared.forward("next", from: self) { return }
         reportProgress(done: true)
         load(index + 1)
     }
@@ -367,6 +387,8 @@ final class MPVPlayback: NSObject {
     // ---- progress --------------------------------------------------------------------------------------------
     private func ended() {
         reportProgress(done: true)
+        // following someone: they decide what plays next (this device waits for them at the end)
+        if WatchTogether.shared.isFollowing(self) { return }
         if index + 1 < queue.count { load(index + 1) } else { close() }
     }
 
@@ -448,6 +470,7 @@ final class MPVPlayback: NSObject {
 
     func stop() {
         guard !finished else { return }
+        WatchTogether.shared.detach(self)
         finished = true
         reportProgress(done: false)
         progressTimer?.invalidate(); progressTimer = nil
@@ -473,6 +496,60 @@ final class MPVPlayback: NSObject {
                 DispatchQueue.main.async { MPVPlayback.closing.removeAll { $0 === self } }
             }
         }
+    }
+}
+
+// ---- Watch together: what the timing (WatchTogetherCore.swift) asks of mpv's engine ---------------------------------
+extension MPVPlayback: WTPlayer {
+    private func getDouble(_ name: String) -> Double? {
+        guard let h = mpv else { return nil }
+        var v = 0.0
+        return mpv_get_property(h, name, MPV_FORMAT_DOUBLE, &v) >= 0 ? v : nil
+    }
+    var wtPosition: Double? { wtLoading ? nil : getDouble("time-pos") }
+    // "core-idle": paused, or waiting for the file / a jump
+    var wtAdvancing: Bool { !wtLoading && getString("core-idle") == "no" }
+    var wtBusy: Bool {
+        wtLoading || ProcessInfo.processInfo.systemUptime - wtSeekAsked < 0.12 || getString("seeking") == "yes"
+            || getString("paused-for-cache") == "yes"
+    }
+    var wtFingerprint: String? { fingerprint }
+    var wtTitle: String { item["title"] as? String ?? "" }
+    func wtPlay() { setFlag("pause", false) }
+    func wtPause() { setFlag("pause", true) }
+    func wtSeek(to seconds: Double, thenPlay: Bool) {
+        wtSeekAsked = ProcessInfo.processInfo.systemUptime
+        if !thenPlay { setFlag("pause", true) }
+        command(["seek", String(format: "%.3f", max(0, seconds)), "absolute+exact"])
+        if thenPlay { setFlag("pause", false) }
+    }
+    func wtSetRate(_ rate: Double) {
+        // the pitch stays put; mpv would put its filter in and take it out each time the speed left or came back to
+        // 1 (which restarts the sound), so it goes in once and stays
+        if !wtTempo, rate != 1 { wtTempo = true; command(["af", "add", "@wt:scaletempo2"]) }
+        setString("speed", String(format: "%.4f", rate))
+    }
+    func wtHostCommand(_ command: String, _ value: Double) {
+        switch command {
+        case "play": setFlag("pause", false)
+        case "pause": setFlag("pause", true)
+        case "seek": self.command(["seek", String(format: "%.3f", max(0, value)), "absolute+exact"])
+        case "skip": skip(Int(value))
+        case "next": next()
+        default: break
+        }
+        controller?.poke()
+    }
+    func wtFollow(fingerprint fp: String, title: String) -> Bool {
+        guard let i = queue.indices.first(where: { n in
+            guard let path = queue[n]["path"] as? String else { return false }
+            return WatchTogether.fingerprint(path) == fp
+        }) else { return false }
+        reportProgress(done: false)
+        load(i)
+        fingerprint = fp
+        setFlag("pause", true)
+        return true
     }
 }
 

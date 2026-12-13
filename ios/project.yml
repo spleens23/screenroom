@@ -50,6 +50,9 @@ targetTemplates:
       - sdk: CoreAudio.framework
       - sdk: libexpat.tbd
       - sdk: libresolv.tbd
+      # Watch together (nearby devices, and the films' fingerprints)
+      - sdk: MultipeerConnectivity.framework
+      - sdk: CryptoKit.framework
     settings:
       base:
         OTHER_LDFLAGS: ["$(inherited)", "-ObjC"]

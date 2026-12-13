@@ -26,6 +26,10 @@ final class VideoPlayback: NSObject {
     private var audioGroup: AVMediaSelectionGroup?
     private var subGroup: AVMediaSelectionGroup?
     private var finished = false
+    /// Watch together: this film's fingerprint (the same file on another device has the same one)
+    fileprivate var fingerprint: String?
+    /// Watch together: a jump the host asked for is under way
+    fileprivate var wtSeeking = false
 
     init(queue: [[String: Any]], audioLang: String, subLang: String, audioTrack: Int?, bridge: Bridge) {
         self.queue = queue
@@ -86,6 +90,7 @@ final class VideoPlayback: NSObject {
         controller.onSeek = { [weak self] f in self?.seek(to: f) }
         controller.onNext = { [weak self] in self?.next() }
         controller.menuProvider = { [weak self] in self?.tracksMenu() }
+        WatchTogether.shared.attach(self, screen: controller)
         timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 5, preferredTimescale: 1), queue: .main) { [weak self] _ in
             self?.reportProgress(done: false)
         }
@@ -129,6 +134,12 @@ final class VideoPlayback: NSObject {
         let pi = AVPlayerItem(asset: asset)
         pi.externalMetadata = metadata(entry)
         pi.allowedAudioSpatializationFormats = .monoStereoAndMultichannel // Spatial Audio on AirPods, stereo films too
+        pi.audioTimePitchAlgorithm = .spectral // (watching together: catching up a little faster keeps the pitch)
+        fingerprint = nil
+        WatchTogether.fingerprint(path) { [weak self] fp in
+            guard let self, (self.item["path"] as? String) == path else { return }
+            self.fingerprint = fp
+        }
         statusObserver = pi.observe(\.status, options: [.new]) { [weak self] it, _ in
             guard let self else { return }
             if it.status == .failed { DispatchQueue.main.async { self.failed(it.error) } }
@@ -150,10 +161,13 @@ final class VideoPlayback: NSObject {
 
     // ---- controls ---------------------------------------------------------------------------------------
     private func togglePause() {
+        // watching together, following someone: they're asked to (everyone pauses or plays)
+        if WatchTogether.shared.forward("toggle", from: self) { controller.poke(); return }
         if player.timeControlStatus == .paused { player.play() } else { player.pause() }
     }
 
     private func skip(_ seconds: Int) {
+        if WatchTogether.shared.forward("skip", Double(seconds), from: self) { controller.poke(); return }
         let t = player.currentTime().seconds
         guard t.isFinite else { return }
         player.seek(to: CMTime(seconds: max(0, t + Double(seconds)), preferredTimescale: 600))
@@ -162,11 +176,13 @@ final class VideoPlayback: NSObject {
 
     private func seek(to fraction: Float) {
         guard let d = player.currentItem?.duration.seconds, d.isFinite, d > 0 else { return }
+        if WatchTogether.shared.forward("seek", d * Double(max(0, min(1, fraction))), from: self) { return }
         player.seek(to: CMTime(seconds: d * Double(max(0, min(1, fraction))), preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
     }
 
     private func next() {
         guard index + 1 < queue.count else { return }
+        if WatchTogether.shared.forward("next", from: self) { return }
         reportProgress(done: true)
         load(index + 1)
         player.play()
@@ -302,6 +318,8 @@ final class VideoPlayback: NSObject {
 
     private func ended() {
         reportProgress(done: true)
+        // following someone: they decide what plays next (this device waits for them at the end)
+        if WatchTogether.shared.isFollowing(self) { return }
         if index + 1 < queue.count {
             load(index + 1)
             player.play()
@@ -341,6 +359,7 @@ final class VideoPlayback: NSObject {
 
     func stop() {
         guard !finished else { return }
+        WatchTogether.shared.detach(self)
         finished = true
         reportProgress(done: false)
         player.pause()
@@ -377,4 +396,58 @@ func prepareFilmAudio() {
     try? s.setActive(true)
     // ask for as many channels as the route can take (AirPods with Spatial Audio take more than two)
     try? s.setPreferredOutputNumberOfChannels(s.maximumOutputNumberOfChannels)
+}
+
+// ---- Watch together: what the timing (WatchTogetherCore.swift) asks of Apple's engine -------------------------------
+extension VideoPlayback: WTPlayer {
+    var wtPosition: Double? {
+        let t = player.currentTime().seconds
+        return t.isFinite && player.currentItem != nil ? t : nil
+    }
+    var wtAdvancing: Bool { player.timeControlStatus == .playing }
+    var wtBusy: Bool { wtSeeking || player.currentItem?.status != .readyToPlay }
+    var wtFingerprint: String? { fingerprint }
+    var wtTitle: String { item["title"] as? String ?? "" }
+    func wtPlay() { player.play() }
+    func wtPause() { player.pause() }
+    func wtSeek(to seconds: Double, thenPlay: Bool) {
+        wtSeeking = true
+        if !thenPlay { player.pause() }
+        player.seek(to: CMTime(seconds: max(0, seconds), preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
+            DispatchQueue.main.async {
+                guard let self, !self.finished else { return }
+                self.wtSeeking = false
+                if thenPlay { self.player.play() }
+            }
+        }
+    }
+    func wtSetRate(_ rate: Double) {
+        // play() starts at the default rate; one already playing changes straight away
+        player.defaultRate = Float(rate)
+        if player.rate != 0 { player.rate = Float(rate) }
+    }
+    func wtHostCommand(_ command: String, _ value: Double) {
+        switch command {
+        case "play": player.play()
+        case "pause": player.pause()
+        case "seek":
+            player.seek(to: CMTime(seconds: max(0, value), preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+        case "skip": skip(Int(value))
+        case "next": next()
+        default: break
+        }
+        controller?.poke()
+    }
+    func wtFollow(fingerprint fp: String, title: String) -> Bool {
+        // (the host's next episode is almost always in this device's queue too, when both opened the same series)
+        guard let i = queue.indices.first(where: { n in
+            guard let path = queue[n]["path"] as? String else { return false }
+            return WatchTogether.fingerprint(path) == fp
+        }) else { return false }
+        reportProgress(done: false)
+        load(i)
+        fingerprint = fp
+        player.pause()
+        return true
+    }
 }

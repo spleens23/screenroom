@@ -64,6 +64,52 @@ final class PlayerControlsTests: XCTestCase {
         app.terminate()
     }
 
+    /// Watch together: the button opens its sheet, and hosting the film shows it's waiting for others (another
+    /// device can't join in the simulator; the timing itself is checked by ios/WatchTogetherSim).
+    private func together(film: String, tag: String) {
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-script",
+            "api.state().then(s => { const f = s.library.find(i => /\(film)/.test(i.title || i.path)); f && api.play({ id: f.id }); })"]
+        app.launch()
+        let button = app.buttons["Watch together"]
+        XCTAssertTrue(button.waitForExistence(timeout: 40), "\(tag): no Watch together button on the player")
+        dismissSystemAlerts()
+        if !button.isHittable { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35)).tap(); sleep(1) }
+        button.tap()
+        let host = app.buttons["together-host"]
+        XCTAssertTrue(host.waitForExistence(timeout: 5), "\(tag): the Watch together sheet didn't open")
+        sleep(2)
+        save("\(tag)-together-1-sheet", app)
+        // the film's fingerprint is worked out as it opens; give it a moment, then host
+        sleep(2)
+        host.tap()
+        dismissSystemAlerts()
+        let status = app.staticTexts["together-status"]
+        let hosting = NSPredicate(format: "label BEGINSWITH 'Hosting'")
+        expectation(for: hosting, evaluatedWith: status)
+        waitForExpectations(timeout: 10) { e in if e != nil { print("\(tag): status is “\(status.label)”") } }
+        save("\(tag)-together-2-hosting", app)
+        XCTAssertTrue(app.buttons["together-stop"].exists, "\(tag): no Stop button while hosting")
+        // close the sheet: the player shows it's waiting for others
+        app.buttons["Done"].tap()
+        sleep(1)
+        if !app.buttons["Close"].isHittable { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35)).tap(); sleep(1) }
+        save("\(tag)-together-3-player", app)
+        let badge = app.staticTexts["together-badge"]
+        XCTAssertTrue(badge.exists && badge.label.contains("waiting for others"), "\(tag): the player doesn't show it's hosting (“\(badge.label)”)")
+        // stop from the sheet again
+        app.buttons["Watch together"].tap()
+        let stop = app.buttons["together-stop"]
+        XCTAssertTrue(stop.waitForExistence(timeout: 5), "\(tag): no Stop button when the sheet opened again")
+        stop.tap()
+        XCTAssertTrue(app.buttons["together-host"].waitForExistence(timeout: 5), "\(tag): stopping didn't go back to Host this film")
+        save("\(tag)-together-4-stopped", app)
+        app.terminate()
+    }
+
+    func testWatchTogetherApple() { together(film: "Last Signal", tag: "apple") }
+    func testWatchTogetherMPV() { together(film: "Desert Signal", tag: "vlc") }
+
     func testAppleEngineFilm() { run(film: "Last Signal", tag: "apple") }
     func testVLCFilm() { run(film: "Desert Signal", tag: "vlc") }
     func testVLCMP4Film() { run(film: "Harbor Lights", tag: "vlcmp4") }
