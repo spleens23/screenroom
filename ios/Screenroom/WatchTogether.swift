@@ -88,6 +88,12 @@ final class WatchTogether: NSObject {
         return engine.request(command, value)
     }
 
+    /// The host playing again: true when everyone is started together instead (the player does nothing itself).
+    func hostPlay(from p: AnyObject) -> Bool {
+        guard player === p else { return false }
+        return engine.hostPlay()
+    }
+
     /// A follower waits at the end of a film for the host (the host decides what plays next).
     func isFollowing(_ p: AnyObject) -> Bool { player === p && engine.role == .guest }
 

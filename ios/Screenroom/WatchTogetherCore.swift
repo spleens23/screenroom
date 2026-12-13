@@ -15,8 +15,9 @@ import Foundation
 //   that came back quickest gives the truest difference), so "the host was at 1:02:03.40 at host-time X" means the
 //   same moment on every device, however long the message took to arrive.
 // • A follower that is a little ahead or behind plays a touch slower or faster (up to 3%, pitch kept) until it's
-//   back in step; one that's far off (or was paused) jumps to where the host is, a moment ahead to allow for the
-//   jump itself (learnt from how long its jumps take).
+//   back in step. One that's far off (or was paused) jumps a second ahead of the host, waits there paused, and
+//   starts at the moment the host reaches that point (allowing for how long it takes to start, learnt as it goes),
+//   so however long the jump itself takes doesn't matter.
 
 /// What the timing needs from a player (Apple's engine or mpv's).
 protocol WTPlayer: AnyObject {
@@ -30,6 +31,8 @@ protocol WTPlayer: AnyObject {
     var wtFingerprint: String? { get }
     var wtTitle: String { get }
     func wtPlay()
+    /// Start playing in `delay` seconds, as exactly as the engine can (busy until then; a pause cancels it).
+    func wtPlay(after delay: Double)
     func wtPause()
     func wtSeek(to seconds: Double, thenPlay: Bool)
     /// 1 = normal speed; a little above or below to catch up or fall back (the pitch stays put).
@@ -56,7 +59,9 @@ final class WTEngine {
         var correctBelow = 0.012     // stop catching up
         var gain = 0.5               // how hard to catch up (speed change per second off)
         var maxRateChange = 0.03     // never more than 3% faster or slower
-        var settle = 1.0             // after a jump, wait this long before measuring
+        var settle = 0.75            // after starting, wait this long before measuring
+        var parkAhead = 1.0          // a jump lands this far ahead of the host, to wait there (grows if jumps are slow)
+        var startTogether = 0.4      // playing again after a pause: everyone starts this long after it's asked for
         var helloEvery = 1.0         // a follower asks to join until the host answers
         var hostQuiet = 6.0          // a follower that hears nothing from the host for this long is out of touch
     }
@@ -98,6 +103,21 @@ final class WTEngine {
     private var guestIds: [String: String] = [:] // id → name
     private var lastSentPlaying: Bool?
     private var lastSentFingerprint: String?
+    /// Playing again after a pause: everyone (this device too) starts from `pos` at host-time `at`
+    private var startingAt: (pos: Double, at: Double)?
+    private var seq = 0
+
+    /// The host playing again with others watching: rather than starting now (and the others a moment later),
+    /// everyone starts together a moment from now. False when there's no one to wait for (just play).
+    func hostPlay() -> Bool {
+        guard status.role == .host, !guestIds.isEmpty, let p = player, let pos = p.wtPosition else { return false }
+        if p.wtAdvancing { return true }
+        let at = now() + params.startTogether
+        startingAt = (pos, at)
+        p.wtPlay(after: params.startTogether)
+        sendState(to: nil, reliable: true)
+        return true
+    }
 
     func startHosting() {
         reset()
@@ -115,8 +135,12 @@ final class WTEngine {
     private var state: [String: Any]?
     private var heardAt = -1e9
     private var settleUntil = -1e9
-    private var lead = 0.15
-    private var justJumped = false
+    /// Parked: jumped ahead, paused, waiting for the host to get here (the position it's waiting at)
+    private var parked: Double?
+    private lazy var parkAhead = params.parkAhead
+    /// How long this device takes to actually start playing once asked (learnt)
+    private var startLead = 0.05
+    private var justStarted = false
     private var filtered: Double?
     private var correcting = false
     private var rate = 1.0
@@ -140,9 +164,9 @@ final class WTEngine {
     private func reset() {
         if rate != 1 { player?.wtSetRate(1) }
         rate = 1
-        guestIds = [:]; lastSentPlaying = nil; lastSentFingerprint = nil
+        guestIds = [:]; lastSentPlaying = nil; lastSentFingerprint = nil; startingAt = nil
         hostId = nil; connected = false; welcomed = false; lastHello = -1e9; lastPing = -1e9; pings = 0
-        samples = []; state = nil; heardAt = -1e9; settleUntil = -1e9; justJumped = false
+        samples = []; state = nil; heardAt = -1e9; settleUntil = -1e9; justStarted = false; parked = nil
         filtered = nil; correcting = false; following = nil
     }
 
@@ -187,6 +211,7 @@ final class WTEngine {
             send(["t": "pong", "a": a, "b": now()], id, false)
         case (.host, "cmd"):
             guard guestIds[id] != nil, let c = m["c"] as? String else { return }
+            if c == "play", hostPlay() { return }
             player?.wtHostCommand(c, m["v"] as? Double ?? 0)
             sendState(to: nil, reliable: true)
         case (.host, "leave"):
@@ -222,7 +247,7 @@ final class WTEngine {
         case (.guest, "state"):
             heardAt = now()
             // a newer one only (unreliable messages can arrive out of order)
-            if let old = state?["at"] as? Double, let new = m["at"] as? Double, new < old { return }
+            if let old = state?["q"] as? Int, let new = m["q"] as? Int, new <= old { return }
             state = m
             follow()
         case (.guest, "bye"):
@@ -258,11 +283,22 @@ final class WTEngine {
     }
 
     private func sendState(to id: String?, reliable: Bool) {
-        guard let p = player, let pos = p.wtPosition, let fp = p.wtFingerprint else { return }
-        let playing = p.wtAdvancing && !p.wtBusy
+        guard let p = player, let fp = p.wtFingerprint else { return }
         lastSentPlaying = p.wtAdvancing
         lastSentFingerprint = fp
-        send(["t": "state", "fp": fp, "title": p.wtTitle, "playing": playing, "pos": pos, "at": now(), "n": guestIds.count],
+        // starting together: until this device is actually playing, the plan goes out (from `pos` at host-time `at`)
+        // (numbered: unreliable messages can arrive out of order, and a plan's time is in the future)
+        seq += 1
+        if let s = startingAt {
+            if p.wtAdvancing && now() > s.at + 0.3 { startingAt = nil }
+            else if p.wtBusy || p.wtAdvancing {
+                send(["t": "state", "q": seq, "fp": fp, "title": p.wtTitle, "playing": true, "pos": s.pos, "at": s.at, "n": guestIds.count], id, reliable)
+                return
+            } else { startingAt = nil } // (it was paused again before it started)
+        }
+        guard let pos = p.wtPosition else { return }
+        let playing = p.wtAdvancing && !p.wtBusy
+        send(["t": "state", "q": seq, "fp": fp, "title": p.wtTitle, "playing": playing, "pos": pos, "at": now(), "n": guestIds.count],
              id, reliable)
     }
 
@@ -319,7 +355,7 @@ final class WTEngine {
         guard !p.wtBusy, let pos = p.wtPosition else { return }
 
         if !hostPlaying {
-            correcting = false; filtered = nil
+            correcting = false; filtered = nil; parked = nil
             setRate(1)
             if p.wtAdvancing { p.wtPause() }
             if abs(pos - hostPos) > 0.15 { p.wtSeek(to: hostPos, thenPlay: false) }
@@ -327,16 +363,39 @@ final class WTEngine {
             return
         }
         let expected = hostPos + (t + offset - at)
+        // parked ahead of the host: start when it gets here (exactly, if that's before the next look)
+        if parked != nil {
+            let wait = pos - expected - startLead
+            if wait < 0 {
+                // the jump took longer than the time in hand: jump further ahead next time
+                parkAhead = min(parkAhead * 1.5, 5)
+                jump(to: expected, p, t)
+            } else if wait <= params.tick * 1.5 {
+                p.wtPlay(after: wait)
+                parked = nil
+                settleUntil = t + wait + params.settle
+                justStarted = true
+            }
+            return
+        }
         guard t >= settleUntil else { return }
         if !p.wtAdvancing {
-            jump(to: expected, p, t)
+            // paused where the host is about to start from (it starts everyone together a moment from now): wait
+            // here and start with it; otherwise jump ahead and wait there
+            let wait = pos - expected - startLead
+            if wait >= 0, wait <= parkAhead + 0.5 {
+                parked = pos
+                follow()
+            } else {
+                jump(to: expected, p, t)
+            }
             return
         }
         let d = pos - expected
-        if justJumped {
-            // how long the jump took: next time, jump that much further ahead
-            lead = min(max(lead - d * 0.8, 0), 1.0)
-            justJumped = false
+        if justStarted {
+            // ahead: it starts quicker than allowed for (and behind: slower); next time, allow for that
+            startLead = min(max(startLead - d * 0.8, 0), 0.6)
+            justStarted = false
         }
         let f = filtered.map { $0 + params.smoothing * (d - $0) } ?? d
         filtered = f
@@ -352,10 +411,10 @@ final class WTEngine {
 
     private func jump(to expected: Double, _ p: WTPlayer, _ t: Double) {
         setRate(1)
-        filtered = nil; correcting = false
-        p.wtSeek(to: max(0, expected + lead), thenPlay: true)
-        settleUntil = t + params.settle
-        justJumped = true
+        filtered = nil; correcting = false; justStarted = false
+        let spot = max(0, expected + parkAhead)
+        p.wtSeek(to: spot, thenPlay: false)
+        parked = spot
         status.inStep = false
     }
 

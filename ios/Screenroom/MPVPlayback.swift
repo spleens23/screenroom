@@ -36,6 +36,9 @@ final class MPVPlayback: NSObject {
     fileprivate var wtSeekAsked = 0.0
     /// Watch together: mpv's pitch-keeping filter, put in once (left in, so speeding up and back doesn't restart the sound)
     fileprivate var wtTempo = false
+    /// Watch together: a start at an agreed moment is coming up (a pause cancels it)
+    fileprivate var wtStarting = false
+    fileprivate var wtStartToken = 0
 
     init(queue: [[String: Any]], audioLang: String, subLang: String, audioTrack: Int?, bridge: Bridge) {
         self.queue = queue
@@ -305,6 +308,8 @@ final class MPVPlayback: NSObject {
     private func togglePause() {
         // watching together, following someone: they're asked to (everyone pauses or plays)
         if WatchTogether.shared.forward("toggle", from: self) { controller.poke(); return }
+        // hosting: playing again starts everyone together, a moment from now
+        if paused, WatchTogether.shared.hostPlay(from: self) { controller.poke(); return }
         setFlag("pause", !paused)
     }
 
@@ -510,13 +515,32 @@ extension MPVPlayback: WTPlayer {
     // "core-idle": paused, or waiting for the file / a jump
     var wtAdvancing: Bool { !wtLoading && getString("core-idle") == "no" }
     var wtBusy: Bool {
-        wtLoading || ProcessInfo.processInfo.systemUptime - wtSeekAsked < 0.12 || getString("seeking") == "yes"
+        wtLoading || wtStarting || ProcessInfo.processInfo.systemUptime - wtSeekAsked < 0.12 || getString("seeking") == "yes"
             || getString("paused-for-cache") == "yes"
     }
     var wtFingerprint: String? { fingerprint }
     var wtTitle: String { item["title"] as? String ?? "" }
     func wtPlay() { setFlag("pause", false) }
-    func wtPause() { setFlag("pause", true) }
+    func wtPlay(after delay: Double) {
+        wtStartToken += 1
+        let token = wtStartToken
+        wtStarting = true
+        let d = max(0, delay)
+        DispatchQueue.main.asyncAfter(deadline: .now() + d) { [weak self] in
+            guard let self, self.wtStartToken == token else { return }
+            self.setFlag("pause", false)
+        }
+        // (counted as busy until a moment after it has started: the sound takes a moment to get going)
+        DispatchQueue.main.asyncAfter(deadline: .now() + d + 0.3) { [weak self] in
+            guard let self, self.wtStartToken == token else { return }
+            self.wtStarting = false
+        }
+    }
+    func wtPause() {
+        wtStartToken += 1
+        wtStarting = false
+        setFlag("pause", true)
+    }
     func wtSeek(to seconds: Double, thenPlay: Bool) {
         wtSeekAsked = ProcessInfo.processInfo.systemUptime
         if !thenPlay { setFlag("pause", true) }
@@ -532,7 +556,7 @@ extension MPVPlayback: WTPlayer {
     func wtHostCommand(_ command: String, _ value: Double) {
         switch command {
         case "play": setFlag("pause", false)
-        case "pause": setFlag("pause", true)
+        case "pause": wtPause()
         case "seek": self.command(["seek", String(format: "%.3f", max(0, value)), "absolute+exact"])
         case "skip": skip(Int(value))
         case "next": next()

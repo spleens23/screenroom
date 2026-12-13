@@ -30,6 +30,9 @@ final class VideoPlayback: NSObject {
     fileprivate var fingerprint: String?
     /// Watch together: a jump the host asked for is under way
     fileprivate var wtSeeking = false
+    /// Watch together: a start at an agreed moment is coming up (a pause cancels it)
+    fileprivate var wtStarting = false
+    fileprivate var wtStartToken = 0
 
     init(queue: [[String: Any]], audioLang: String, subLang: String, audioTrack: Int?, bridge: Bridge) {
         self.queue = queue
@@ -163,6 +166,8 @@ final class VideoPlayback: NSObject {
     private func togglePause() {
         // watching together, following someone: they're asked to (everyone pauses or plays)
         if WatchTogether.shared.forward("toggle", from: self) { controller.poke(); return }
+        // hosting: playing again starts everyone together, a moment from now
+        if player.timeControlStatus == .paused, WatchTogether.shared.hostPlay(from: self) { controller.poke(); return }
         if player.timeControlStatus == .paused { player.play() } else { player.pause() }
     }
 
@@ -405,11 +410,39 @@ extension VideoPlayback: WTPlayer {
         return t.isFinite && player.currentItem != nil ? t : nil
     }
     var wtAdvancing: Bool { player.timeControlStatus == .playing }
-    var wtBusy: Bool { wtSeeking || player.currentItem?.status != .readyToPlay }
+    var wtBusy: Bool { wtSeeking || wtStarting || player.currentItem?.status != .readyToPlay }
     var wtFingerprint: String? { fingerprint }
     var wtTitle: String { item["title"] as? String ?? "" }
     func wtPlay() { player.play() }
-    func wtPause() { player.pause() }
+    func wtPlay(after delay: Double) {
+        wtStartToken += 1
+        let token = wtStartToken
+        wtStarting = true
+        let d = max(0, delay)
+        if player.isExternalPlaybackActive {
+            // (AirPlay: the TV keeps its own time, so just start then)
+            DispatchQueue.main.asyncAfter(deadline: .now() + d) { [weak self] in
+                guard let self, self.wtStartToken == token else { return }
+                self.player.play()
+            }
+        } else {
+            // Apple's engine can start at an exact moment, allowing for the headphones' own delay itself
+            player.automaticallyWaitsToMinimizeStalling = false // (required for that; the film is on the device)
+            let clock = CMClockGetHostTimeClock()
+            let when = CMTimeAdd(CMClockGetTime(clock), CMTime(seconds: d, preferredTimescale: 1_000_000_000))
+            player.setRate(player.defaultRate, time: .invalid, atHostTime: when)
+        }
+        // (counted as busy until a moment after it has started)
+        DispatchQueue.main.asyncAfter(deadline: .now() + d + 0.3) { [weak self] in
+            guard let self, self.wtStartToken == token else { return }
+            self.wtStarting = false
+        }
+    }
+    func wtPause() {
+        wtStartToken += 1
+        wtStarting = false
+        player.pause()
+    }
     func wtSeek(to seconds: Double, thenPlay: Bool) {
         wtSeeking = true
         if !thenPlay { player.pause() }
@@ -429,7 +462,7 @@ extension VideoPlayback: WTPlayer {
     func wtHostCommand(_ command: String, _ value: Double) {
         switch command {
         case "play": player.play()
-        case "pause": player.pause()
+        case "pause": wtPause()
         case "seek":
             player.seek(to: CMTime(seconds: max(0, value), preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
         case "skip": skip(Int(value))

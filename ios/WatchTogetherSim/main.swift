@@ -40,6 +40,7 @@ final class FakePlayer: WTPlayer {
         self.frame = frame
     }
     func step(_ dt: Double) {
+        if let s = startAt, simTime >= s, pending == nil { startAt = nil; playing = true }
         if let p = pending {
             if simTime >= p.until { pos = p.to + rng.gauss(0, 0.01); playing = p.play; pending = nil }
             return
@@ -48,12 +49,15 @@ final class FakePlayer: WTPlayer {
     }
     var wtPosition: Double? { frame.map { (pos / $0).rounded(.down) * $0 + $0 / 2 } ?? pos }
     var wtAdvancing: Bool { playing && pending == nil }
-    var wtBusy: Bool { pending != nil }
+    var wtBusy: Bool { pending != nil || startAt != nil }
     var wtFingerprint: String? { fingerprintReady ? queue[index].fp : nil }
     var wtTitle: String { queue[index].title }
     func wtPlay() { pending = (simTime + rng.uniform(0.05, 0.15), pos, true) }
-    func wtPause() { playing = false; pending = nil }
-    func wtSeek(to s: Double, thenPlay: Bool) { playing = false; pending = (simTime + rng.uniform(0.05, 0.35), s, thenPlay) }
+    // (starting on time: the engine's own start-up takes 30–80 ms, which the timing has to learn)
+    func wtPlay(after delay: Double) { startAt = simTime + delay + rng.uniform(0.03, 0.08) }
+    var startAt: Double?
+    func wtPause() { playing = false; pending = nil; startAt = nil }
+    func wtSeek(to s: Double, thenPlay: Bool) { playing = false; startAt = nil; pending = (simTime + rng.uniform(0.05, 0.35), s, thenPlay) }
     func wtSetRate(_ r: Double) { rate = r }
     func wtHostCommand(_ c: String, _ v: Double) {
         commands.append(c)
@@ -163,10 +167,10 @@ var checks: [(Double, () -> Void)] = [
         check(!host.player.playing && followers.allSatisfy { !$0.player.playing }, "a follower's pause stops everyone within 0.8 s")
         check(followers.allSatisfy { apart($0) < 0.2 }, "paused at the same moment (apart: \(followers.map { String(format: "%.3f", apart($0)) }))")
     }),
-    (324, {
-        check(host.player.playing && followers.allSatisfy { $0.player.playing && apart($0) < 0.06 }, "playing again together within 4 s (apart: \(followers.map { String(format: "%.3f", apart($0)) }))")
+    (323, {
+        check(host.player.playing && followers.allSatisfy { $0.player.playing && apart($0) < 0.06 }, "playing again together within 3 s (apart: \(followers.map { String(format: "%.3f", apart($0)) }))")
     }),
-    (504, { check(followers.allSatisfy { apart($0) < 0.06 }, "followers caught up with the host's jump within 4 s (apart: \(followers.map { String(format: "%.3f", apart($0)) }))") }),
+    (503, { check(followers.allSatisfy { apart($0) < 0.06 }, "followers caught up with the host's jump within 3 s (apart: \(followers.map { String(format: "%.3f", apart($0)) }))") }),
     (604, { check(followers.allSatisfy { apart($0) < 0.06 } && host.player.commands.contains("skip"), "a follower's skip moves everyone (apart: \(followers.map { String(format: "%.3f", apart($0)) }))") }),
     (736, { check(apart(apple) < 0.06 && apple.engine.status.joined, "back in step within 6 s of coming back in range (apart \(String(format: "%.3f", apart(apple))))") }),
     (905, {
